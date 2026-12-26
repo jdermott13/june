@@ -565,3 +565,7 @@ Asked for by the person: the game must work as fully as possible when Claude can
 - New: `holDayHello()` in game.js. After the first hello, about 6 in 10 of her hellos on a special day come from `HOL_DAY`.
 - Test: `node tools/own_hol_play.js game 1` plays every day at eight hours.
 - Live 1798151647-a75b (sw june-enh-hol1). The version before: phase15/hol_backup/.
+
+## Ready for a free web page (26 Dec). sw june-enh-web1, stage VER unchanged
+- On a `.github.io` address the game no longer waits 20 s for Claude before asking for a name (`waits` in game.js). Everywhere else, Claude included, nothing changed. The Claude artifact doesn't have this change yet and doesn't need it.
+- How to turn the page on: docs/GUIDE.md, section 7.

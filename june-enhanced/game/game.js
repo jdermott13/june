@@ -3397,7 +3397,9 @@ async function setupChat() {
   $("nameSave").addEventListener("click", saveName);
   $("nameLater").onclick = () => { $("namecard").hidden = true; nameThen = null; };
   // claude.use resolves later (or null outside the Claude viewer): the game runs without it meanwhile
-  for (let i = 0; i < 100 && !(window.claude && window.claude.use); i++) await new Promise(r => setTimeout(r, 200));
+  // (the free web page never has Claude, so there's nothing to wait for there)
+  const waits = /\.github\.io$/.test(location.hostname) ? 0 : 100;
+  for (let i = 0; i < waits && !(window.claude && window.claude.use); i++) await new Promise(r => setTimeout(r, 200));
   const known = memInit();          // also looks for her saved game with the account (cloudSync)
   try { sampleFn = window.claude ? sameGame(JuneOwn.wrap(await window.claude.use("sample"))) : null; } catch (e) { sampleFn = null; }
   sampleChecked = true;
