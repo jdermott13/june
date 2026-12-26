@@ -1,0 +1,73 @@
+OK   blue             little_dance    
+OK   blue             shy_hello       
+OK   blue             sassy_pose      
+OK   blue             giggle          
+OK   blue             flustered       
+OK   blue             thinking        
+OK   blue             touched         
+OK   blue             clap_happy      
+OK   blue             shrug           
+OK   blue             hooray          
+OK   blue             hair_tuck       
+OK   blue             sway_wave       
+OK   blue             seated_wave     
+OK   blue             seated_blush    
+OK   blue             seated_kiss     
+OK   blue             cross_and_tuck  
+OK   blue             curtsy_kiss     
+OK   blue             model_wink      
+OK   emerald          little_dance    
+OK   emerald          shy_hello       
+OK   emerald          sassy_pose      
+OK   emerald          giggle          
+OK   emerald          flustered       
+OK   emerald          thinking        
+OK   emerald          touched         
+OK   emerald          clap_happy      
+OK   emerald          shrug           
+OK   emerald          hooray          
+OK   emerald          hair_tuck       
+OK   emerald          sway_wave       
+OK   emerald          seated_wave     
+OK   emerald          seated_blush    
+OK   emerald          seated_kiss     
+OK   emerald          cross_and_tuck  
+OK   emerald          curtsy_kiss     
+OK   emerald          model_wink      
+OK   chemise (red)    little_dance    
+OK   chemise (red)    shy_hello       
+OK   chemise (red)    sassy_pose      
+OK   chemise (red)    giggle          
+OK   chemise (red)    flustered       
+OK   chemise (red)    thinking        
+OK   chemise (red)    touched         
+OK   chemise (red)    clap_happy      
+OK   chemise (red)    shrug           
+OK   chemise (red)    hooray          
+OK   chemise (red)    hair_tuck       
+OK   chemise (red)    sway_wave       
+OK   chemise (red)    seated_wave     
+OK   chemise (red)    seated_blush    
+OK   chemise (red)    seated_kiss     
+OK   chemise (red)    cross_and_tuck  
+OK   chemise (red)    curtsy_kiss     
+OK   chemise (red)    model_wink      
+OK   robe+black+A     little_dance    
+FAIL robe+black+A     shy_hello       bumps on her outline at 3.8 s (8 vs 4 in the base move)
+FAIL robe+black+A     sassy_pose      bumps on her outline at 1.7 s (11 vs 8 in the base move)
+FAIL robe+black+A     giggle          bumps on her outline at 0.3 s (9 vs 6 in the base move)
+FAIL robe+black+A     flustered       bumps on her outline at 0.3 s (9 vs 6 in the base move)
+FAIL robe+black+A     thinking        bumps on her outline at 0.5 s (12 vs 8 in the base move)
+FAIL robe+black+A     touched         bumps on her outline at 3.4 s (9 vs 6 in the base move)
+OK   robe+black+A     clap_happy      
+FAIL robe+black+A     shrug           bumps on her outline at 0.4 s (14 vs 6 in the base move)
+FAIL robe+black+A     hooray          bumps on her outline at 0.3 s (14 vs 6 in the base move)
+OK   robe+black+A     hair_tuck       
+FAIL robe+black+A     sway_wave       bumps on her outline at 1.7 s (10 vs 6 in the base move)
+OK   robe+black+A     seated_wave     
+OK   robe+black+A     seated_blush    
+OK   robe+black+A     seated_kiss     
+OK   robe+black+A     cross_and_tuck  
+OK   robe+black+A     curtsy_kiss     
+OK   robe+black+A     model_wink      
+SUMMARY prebuilt combos 4-8: 72 checked, 9 failed

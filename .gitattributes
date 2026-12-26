@@ -1,0 +1,4 @@
+june-enhanced/game/packs/*.json -diff linguist-generated
+own_sense_*.json -diff linguist-generated
+own_vecs.json -diff linguist-generated
+own_words.json -diff linguist-generated

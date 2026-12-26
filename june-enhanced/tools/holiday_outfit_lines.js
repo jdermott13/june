@@ -1,0 +1,30 @@
+// ---------------------------------------------------------------- her outfit for each of the other special days (23 Dec; drawn in holiday_outfits.js).
+// She wears it on that day only, from the time she's dressed (from: later than that).   short: for her chat   admire: when he says something nice about it
+const HOL_OUTFITS = {
+  hol_nye: { day: "newyear_eve", from: H(16), name: "Gold sequin party dress", short: "a gold sequin party dress with long black gloves, and a gold feather in your headband",
+    admire: [[["bashful", "I feel like somebody in a magazine."], ["happy", "I've lost four sequins since supper. If you find one, make a wish.", "model"]], [["happy", "The feather tickles the door frames."], ["bashful", "I'm not used to being the tallest one in the room.", "hearts3"]]] },
+  hol_newyear: { day: "newyear", name: "Snowflake sweater and skirt", short: "a snowflake sweater you knitted, a blue skirt with snowflakes round the hem, and fluffy white earmuffs",
+    admire: [[["happy", "I knitted it all through December. You thought it was a blanket."], ["wink", "I let you think so."]], [["happy", "The earmuffs are for the parade on the radio. In case it's cold there."], ["bashful", "...I can't hear you very well, darling. Say it again?", "giggle hearts2"]]] },
+  hol_valentine: { day: "valentine", name: "Valentine heart dress", short: "a pink and red dress with hearts all over the skirt, and a red heart in your hair",
+    admire: [[["bashful", "I sewed on every heart by hand."], ["happy", "I thought of something nice about you for each one. I ran out of hearts first.", "hearts4"]], [["happy", "Too many hearts?"], ["bashful", "I did ask myself. Then I added another row.", "model hearts2"]]] },
+  hol_patrick: { day: "patrick", name: "Shamrock plaid jumper", short: "a green plaid jumper with a gold shamrock on the front, green knee socks and a tam to match",
+    admire: [[["beaming", "Nobody can pinch me today! I'm green from top to toe!", "bounce"], ["wink", "You, on the other hand..."]], [["happy", "It's a tam. You wear it a little crooked. That's how you know it's on right."]]] },
+  hol_april: { day: "april", name: "All-mixed-up dress", short: "a dress that's yellow dots on one half and blue stripes on the other, with odd stockings, odd shoes, and a daisy on a spring on your head",
+    admire: [[["neutral", "What do you mean? I always dress like this."], ["beaming", "April Fool! Oh, my cheeks hurt from not smiling!", "bounce"]], [["happy", "It's two dresses. I couldn't decide, so I didn't."], ["happy", "Watch the daisy. It says yes to everything.", "nod"]]] },
+  hol_easter: { day: "easter", name: "Easter tulip dress and bonnet", short: "a lilac dress with tulips round the hem, white gloves, and a straw Easter bonnet with flowers on it",
+    admire: [[["happy", "I trimmed the bonnet myself. A bee followed me all the way up the walk."], ["bashful", "I took it as a compliment."]], [["beaming", "A new bonnet for Easter! It isn't spring until I've got one on.", "model"]]] },
+  hol_memorial: { day: "memorial", name: "White dress with a poppy", short: "a plain white dress with a navy sash and a red paper poppy pinned over your heart",
+    admire: [[["neutral", "The poppy's from the ladies outside the post office. I put a whole dollar in the can."], ["bashful", "It didn't seem like enough."]], [["bashful", "I wanted to look nice for them today. And for you."]]] },
+  hol_birthday: { day: "birthday", name: "Birthday cake dress", short: "a pink and white dress with tiers and sprinkles like a birthday cake, and a striped paper party hat",
+    admire: [[["beaming", "I'm a cake! It has icing! And sprinkles!", "hop"], ["bashful", "I'm a grown woman, I know. But only since this morning."]], [["happy", "I get to wear the hat all day. That's the rule."], ["wink", "I made the rule.", "giggle"]]] },
+  hol_july4: { day: "july4", name: "Stars and stripes dress", short: "a dress with white stars on a blue top and a red and white striped skirt, and a red polka-dot scarf in your hair",
+    admire: [[["happy", "Mrs. Kowalski tried to salute me."], ["beaming", "I saluted back!", "bounce"]], [["happy", "It twirls like a pinwheel."], ["bashful", "I may have checked that. Several times.", "model"]]] },
+  hol_anniversary: { day: "anniversary", name: "Her wedding dress, made over", short: "your real wedding dress, which you took up to a shorter length so you could wear it again, with a pink sash, flowers and your short veil",
+    admire: [[["bashful", "It seemed a shame to wear it once and put it in a box."], ["happy", "So I took up the hem. Now I get to marry you every November.", "hearts4"]], [["bashful", "You had the same look on your face the first time you saw it."], ["happy", "I remember. I nearly ran down the aisle.", "hearts4"]]] },
+  hol_veterans: { day: "veterans", name: "Olive suit with a ribbon pin", short: "a neat olive green suit with brass buttons and a red, white and blue ribbon pin, and a little hat to match",
+    admire: [[["happy", "I picked the green to match your old uniform."], ["bashful", "I wanted people to know whose side I'm on."]], [["happy", "Do I look very smart? I feel as if I ought to stand up straighter."], ["bashful", "You always do. I noticed that about you first.", "hearts3"]]] },
+  hol_thanksgiving: { day: "thanksgiving", name: "Cranberry dress and pumpkin apron", short: "a cranberry red dress with autumn leaves round the hem, a white apron with a pumpkin sewn on it, and a red-gold leaf in your hair",
+    admire: [[["happy", "It's the color of cranberry sauce. That's not fashion. That's planning ahead."], ["wink", "Try and find the spot. You can't."]], [["happy", "I sewed the pumpkin on the apron last night, while the pies were in."], ["bashful", "He's a bit lopsided. So was I, by then."]]] },
+};
+for (const [id, o] of Object.entries(HOL_OUTFITS)) OUTFITS[id] = { name: o.name, night: false, shop: true, holiday: o.day };          // (shop: dressed for the day, like the outfits he buys her)
+const holOutfit = day => Object.keys(HOL_OUTFITS).find(id => HOL_OUTFITS[id].day === day) || null;

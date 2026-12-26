@@ -1,0 +1,184 @@
+--- a/data.js
++++ b/data.js
+@@ -198,6 +198,19 @@
+ ];
+ 
+ // she puts down what she's busy with (touches, gifts, activities while she's busy): narration, before the line
++// her hands are full when he asks for something: she puts it back first ({thing} / {it}); coffee goes to him instead
++const PUT_DOWN_FIRST = {
++  back: [
++    [["happy", "Let me put the {thing} back first, darling. I'll be right there."]],
++    [["bashful", "Oh! My hands are full. One moment, I'll just put {it} back."]],
++    [["happy", "Wait right there. I want both hands free, so I'll put the {thing} back first."]],
++    [["surprised", "With the {thing} in my hands? I'd drop {it}! Let me put {it} away."]],
++  ],
++  gone: [
++    [["happy", "Your coffee first, darling, before I spill it."]],
++    [["bashful", "Careful, it's hot! Take your coffee first."]],
++  ],
++};
+ const SETDOWN = {
+   breakfast: [["neutral", "(She sets the spatula down and turns the burner low.)", "", N], ["neutral", "(She slides the pan off the heat first.)", "", N], ["neutral", "(She wipes her hands on her apron.)", "", N]],
+   lunch: [["neutral", "(She puts down the butter knife.)", "", N], ["neutral", "(She sets her sandwich aside.)", "", N]],
+--- a/game.js
++++ b/game.js
+@@ -857,7 +857,8 @@
+ function carryEnd(now, why) {
+   const c = carry; carry = null; if (!c) return;
+   const B = brain();
+-  if (c.back) B.pos = { view: c.back.view, spot: c.back.spot, until: now + 10 * MIN, doing: "with you" };      // she comes back to him
++  if (carryAfter) B.pos = { view: S.view, spot: S.view === carryAfter.view ? carryAfter.spot : "stand", until: now + 10 * MIN, doing: "with you" };      // back to him, wherever he is now
++  else if (c.back) B.pos = { view: c.back.view, spot: c.back.spot, until: now + 10 * MIN, doing: "with you" };      // she comes back to him
+   else if (B.pos && /^thing_/.test(B.pos.spot)) B.pos = null;
+   if (why) console.log("carry ended:", why);
+ }
+@@ -866,17 +867,22 @@
+ const CARRY_OFF_MS = 8000;
+ function carryTick(now) {
+   if (!carry) return;
+-  if (now - carry.start > CARRY_MAX + 60000) { carryEnd(now, "too long"); return; }
++  const late = now - carry.start > CARRY_MAX + 60000;
++  if (late && (!carry.hidden || carry.late)) { carryEnd(now, "too long"); return; }
++  if (late) { carry.late = true; carry.start = now; carry.phase = "hold"; carryReturn(now); }          // still in her hands: she takes it back
++  if (carry.phase === "ret" || carry.phase === "put") {        // nothing sends her elsewhere before it's back in its place
++    const B = brain(), at = "thing_" + carry.id; if (!B.pos || B.pos.spot !== at) { carry.phase = "hold"; carryReturn(now); } }
+   const off = !vis || vis.view !== S.view;
+   if (!off) { carry.offAt = 0; return; }
+   if (!carry.offAt) carry.offAt = now;
+-  if (now - carry.offAt < CARRY_OFF_MS) return;
++  if (now - carry.offAt < (carryAfter ? CARRY_OFF_MS / 2 : CARRY_OFF_MS)) return;          // (quicker when he is waiting for her)
+   const T = THINGS[carry.id];
+   if (carry.phase === "go" || carry.phase === "take") {
+     carry.hidden = true; carry.at = now; carry.t0 = 0; carry.offAt = 0;
+     if (carry.back) { carry.phase = "bring"; brain().pos = { view: carry.back.view, spot: carry.back.spot, until: now + CARRY_MAX, doing: `bringing him the ${T.name}` }; }
+     else carry.phase = "use";
+   } else if (carry.phase === "ret" || carry.phase === "put") { carry.hidden = false; carryEnd(now); }
++  else if (carry.phase === "hold" && S.view === T.view) carryReturn(now);          // he's looking at its place: he sees her bring it back
+   else if (now - carry.offAt > 3 * CARRY_OFF_MS && carry.phase !== "bring") { carry.hidden = false; carryEnd(now, "called away"); }     // she went off with it: back in its place
+ }
+ // ---- hanging the wash (22 Dec): a little queue of steps at the clothesline. She takes a piece out of the basket, carries it
+@@ -1001,11 +1007,36 @@
+   }
+   put(R.machine[go ? Math.floor(now / 55) % 4 : 0]);
+ }
++// ---- small fix (22 Dec): he asks for something while her hands are full. She says so, takes the thing back and puts it down
++// first, comes back to him, and then does it (before, the thing jumped back to its place the moment the scene began).
++const CARRY_AFTER_MAX = 120000;
++let carryAfter = null;      // { run, ok, view, spot, at, still }: what he asked for, waiting until her hands are free
++const handsFull = () => !!carry && (carry.hidden || carry.phase === "put");
++function putDownFirst(now, run, ok) {
++  const T = THINGS[carry.id], spot = vis && !/^thing_/.test(vis.spot) && spotOf(vis.view, vis.spot).view === "front" ? vis.spot : "stand";
++  const fresh = !carryAfter;
++  carryAfter = { run, ok, view: S.view, spot, at: now, still: 0 };
++  menu = null;
++  if (fresh) { dlg.queue = []; dlg.cur = null;
++    const line = T.gone ? PUT_DOWN_FIRST.gone : PUT_DOWN_FIRST.back;
++    sayAll(steps(pickFrom("putdown_" + (T.gone ? "gone" : "back"), line)).map(b => [b[0], b[1].replace(/\{thing\}/g, T.name).replace(/\{it\}/g, T.they ? "them" : "it"), ...b.slice(2)])); }
++  if (carry.phase === "hold") carryReturn(now);        // (still taking, bringing or showing it: she finishes that first, see carrySpec)
++}
++function carryAfterTick(now) {
++  const w = carryAfter; if (!w) return;
++  if (now - w.at > CARRY_AFTER_MAX) { carryAfter = null; return; }
++  if (carry || !vis || vis.mode !== "idle" || vis.view !== S.view || (stg && stg.cat === "walk") || stageBusy(now) || fade || chatBusy) { w.still = 0; return; }
++  const pos = brain().pos; if (pos && (pos.view !== vis.view || pos.spot !== vis.spot)) { w.still = 0; return; }
++  if (!w.still) w.still = now;
++  if (now - w.still < 400) return;                       // she's standing with him again
++  carryAfter = null;
++  if (!w.ok || w.ok(now)) w.run(now);
++}
+ const CARRY_WALK = { walk_away: "carry_away", walk_toward: "carry_toward", walk_left: "carry_left", walk_right: "carry_right" };
+ // stageSpec hook while carry is on
+ function carrySpec(d, a, now) {
+   const T = THINGS[carry.id], one = T.hands === "right" ? "_one" : "";
+-  if (now - carry.start > CARRY_MAX + 60000 || (poseOverride && now < poseOverride.until) || fade || !ctxFor(now).awake) {   // a scene, a fade or bed: it's back in its place
++  if ((poseOverride && now < poseOverride.until) || fade || (!carry.hidden && !ctxFor(now).awake)) {   // nothing in her hands yet: she just drops the errand (handsFull keeps scenes away otherwise)
+     carryEnd(now, "interrupted"); return bodySpec(d, a, now); }
+   const walking = vis.mode !== "idle" || !!a.walk;
+   const holding = ["bring", "use", "hold", "ret"].includes(carry.phase) || (carry.phase === "put" && !carry.dropped);
+@@ -1016,7 +1047,7 @@
+   const once = (move, next) => {
+     const nd = Object.assign({}, d, it, { move });
+     const en = JS3.want(nd, true);
+-    if (!en) { if (now - carry.at > CARRY_WAIT) { carryEnd(now, "not drawn in time"); return d; } return holding ? Object.assign({}, nd, { move: T.hands === "both" ? "hold_item_both" : "hold_item" }) : d; }
++    if (!en) { if (now - carry.at > CARRY_WAIT && !carry.hidden) { carryEnd(now, "not drawn in time"); return d; } return holding ? Object.assign({}, nd, { move: T.hands === "both" ? "hold_item_both" : "hold_item" }) : d; }
+     if (!carry.t0) carry.t0 = now;
+     const t = (now - carry.t0) / 1000;
+     if (move === "take_up" + one && t >= 2.3) carry.hidden = true;
+@@ -1031,11 +1062,11 @@
+     if (ph === "take") { const r = once("take_up" + one, () => {
+         if (carry.back) { carry.phase = "bring"; brain().pos = { view: carry.back.view, spot: carry.back.spot, until: now + CARRY_MAX, doing: `bringing him the ${T.name}` }; }
+         else carry.phase = "use"; }); if (r) return r; continue; }
+-    if (ph === "bring") { if (!carry.back || there(carry.back.view, carry.back.spot)) { carry.phase = "use"; carry.at = now; carry.t0 = 0; continue; }
++    if (ph === "bring") { if (!carry.back || there(carry.back.view, carry.back.spot)) { carry.phase = carryAfter && !T.gone ? "hold" : "use"; carry.until = 0; carry.at = now; carry.t0 = 0; continue; }
+       return Object.assign({}, d, it, { move: T.hands === "both" ? "hold_item_both" : "hold_item" }); }
+     if (ph === "use") { const r = once(T.use, () => {
+         if (T.gone) { carry.hidden = false; const c = carry; carry = null; brain().pos = { view: S.view, spot: (c.back || {}).spot || vis.spot, until: now + 10 * MIN, doing: "with you" }; }
+-        else { carry.phase = "hold"; carry.until = now + CARRY_HOLD; } }); if (r) return r; continue; }
++        else { carry.phase = "hold"; carry.until = carryAfter ? 0 : now + CARRY_HOLD; } }); if (r) return r; continue; }
+     if (ph === "hold") { if (now > carry.until) { carryReturn(now); continue; }
+       return Object.assign({}, d, it, { move: T.hands === "both" ? "hold_item_both" : "hold_item" }); }
+     if (ph === "ret") { if (!there(T.view, "thing_" + carry.id)) return Object.assign({}, d, it, { move: T.hands === "both" ? "hold_item_both" : "hold_item" });
+@@ -1218,6 +1249,7 @@
+ function runFx(f, now) {
+   const m = f.match(/^([a-z]+)(\d*)$/i); if (!m) return;
+   const name = m[1], n = +(m[2] || 3);
++  if (handsFull() && (SCENE_FX[name] !== undefined || POSE_FX[name] || ["back", "dance", "tsway", "hem"].includes(name))) return;      // small moves only while she's carrying something
+   if (SCENE_FX[name] !== undefined) { sceneFx(name, now); return; }
+   if (name === "freshen") { freshenUp(now); return; }
+   if (name === "strip" || name === "bare" || name === "rummyend") { rummyFx(name, now); return; }
+@@ -1323,6 +1355,10 @@
+ function doAction(a, now, over) {      // over: typed-chat beats that replace her scripted line
+   const c = ctxFor(now);
+   menu = null;
++  if (handsFull() && c.here && !a.menu && (a.b !== "talk" || a.fade || a.goto)) {          // her hands are full: that first
++    if (a.cost && S.money < a.cost) { say(null, `You need ${money(a.cost)}. You have ${money(S.money)}.`, ""); return; }
++    putDownFirst(now, n => doAction(a, n, over), n => available(a.b, ctxFor(n)).includes(a)); return; }
++  carryAfter = null;
+   if (a.menu === "outfits") { openOutfits(c); return; }
+   if (a.menu === "lingerie") { openLingerieShop(c); return; }
+   if (a.menu === "wear") { openWearMenu(c); return; }
+@@ -1451,6 +1487,8 @@
+ // she says `line`, slips out to change (walks off toward you) and comes back in `id`, saying `back`
+ let dareWords = false;          // typed chat: she has already said yes in her own words
+ function changeInto(id, now, line, back, until, then) {     // then(): runs once she's out of sight (e.g. swap her underwear)
++  if (handsFull() && herHere()) { const dw = dareWords; putDownFirst(now, n => { dareWords = dw; changeInto(id, n, line, back, until, then); dareWords = false; }); return; }
++  carryAfter = null;
+   menu = null; dlg.queue = []; dlg.cur = null;
+   const dare = !!vis && OUTFITS[id].night && OUTDOORS.has(man.rooms[vis.view].room);
+   if (dare) { if (!dareWords) line = pickFrom("dare_go", DARE.go); back = pickFrom("dare_back", DARE.back); const t0 = then; then = () => { if (t0) t0(); S.dare = { oid: id, until: nextBlock(clock()), said: true, n: 0 }; }; }
+@@ -1909,7 +1947,7 @@
+   payUp(now);
+   updateJune(now, dt);
+   if (!dlg.cur && dlg.queue.length) nextLine(now);
+-  rummyTick(now); chatTick(now); brainTick(now); carryTick(now);
++  rummyTick(now); chatTick(now); brainTick(now); carryTick(now); carryAfterTick(now);
+   if (!JS3 && typeof window !== "undefined") JS3 = window.JuneStage || null;
+   if (JS3) { JS3.tick(); if (now - (stageAheadAt || 0) > 3000) { stageAheadAt = now; stageAhead(now); } }
+   if (!readyGate.done) readyTick(now);
+@@ -2765,7 +2803,7 @@
+ function brainSlot(now, sched) {
+   const B = S.brain;
+   if (!B || B.off) return null;
+-  if (B.pos && now < B.pos.until && sched !== "asleep" && man.rooms[B.pos.view]) return { act: "moved", view: B.pos.view, spot: B.pos.spot, doing: B.pos.doing };
++  if (B.pos && now < B.pos.until && (sched !== "asleep" || handsFull()) && man.rooms[B.pos.view]) return { act: "moved", view: B.pos.view, spot: B.pos.spot, doing: B.pos.doing };
+   if (ANCHORS.includes(sched)) return null;
+   const c = B.cur;
+   if (c && now >= c.from && now < c.until && ACTIVITIES[c.act] && man.rooms[c.view]) return { act: c.act, view: c.view, spot: c.spot };
+@@ -3345,7 +3383,7 @@
+ }
+ 
+ // test hooks (used by the automated checks)
+-window.__june = { changeInto, get wash() { return wash; }, get rocker() { return rocker; }, thought: t => addThought(t, "think", true), get invented() { return chatInvent.last; }, get carry() { return carry; }, get vis() { return vis; }, get stg() { return stg; }, get bodyAsk() { return bodyAsk; }, body: n => bodyStart(n, clock()), setSample: f => { sampleFn = f; }, chatSend: m => chatSend(m), prompts: () => [chatPrompt("hi", ctxFor(clock()), clock(), [], []), juneCore()], stageOn: () => !!(stg && JS3 && JS3.want(stg.d)), fx: n => runFx(n, clock()), save: () => save(), get man() { return man; }, get sheets() { return sheets; }, get dots() { return parts.filter(h => h.kind === "dots").length; }, get S() { return S; }, plan: () => plan(clock()), step, goTo, openMenu, doAction: id => doAction(ACTIONS.find(a => a.id === id), clock()),
++window.__june = { changeInto, get wash() { return wash; }, get rocker() { return rocker; }, thought: t => addThought(t, "think", true), get invented() { return chatInvent.last; }, get carry() { return carry; }, get carryAfter() { return carryAfter; }, get vis() { return vis; }, get stg() { return stg; }, get bodyAsk() { return bodyAsk; }, body: n => bodyStart(n, clock()), setSample: f => { sampleFn = f; }, chatSend: m => chatSend(m), prompts: () => [chatPrompt("hi", ctxFor(clock()), clock(), [], []), juneCore()], stageOn: () => !!(stg && JS3 && JS3.want(stg.d)), fx: n => runFx(n, clock()), save: () => save(), get man() { return man; }, get sheets() { return sheets; }, get dots() { return parts.filter(h => h.kind === "dots").length; }, get S() { return S; }, plan: () => plan(clock()), step, goTo, openMenu, doAction: id => doAction(ACTIONS.find(a => a.id === id), clock()),
+   skip: h => { S.debugOffset += h * HOUR; vis = null; snapJune(clock()); }, get vis() { return vis; }, get menu() { return menu; }, get dlg() { return dlg; }, get pose() { return poseOverride; }, ctx: () => ctxFor(clock()), lg: () => lgState(),
+   rummy: () => S.rummy, rummyStart: () => startRummy(clock(), []), rummyEnd: w => rummyHandOver(w, clock()), melds: h => bestMelds(h), rummyLook: () => rummyLook(),
+   chat: m => chatSend(m), chatPrompt: m => { const n = clock(), c = ctxFor(n); return chatPrompt(m, c, n, chatActions(c, n), chatOutfits(c)); }, setSample: f => { sampleFn = f; }, openChat, get chatOn() { return chatOn; },
+--- a/sw.js
++++ b/sw.js
+@@ -1,5 +1,5 @@
+ // offline cache: the whole game is a handful of files
+-const C = "june-enh-house3";
++const C = "june-enh-carry1";
+ const FILES = ["./", "index.html", "data.js", "game.js", "light.js", "body.js", "clothes.js", "lingerie.js", "motion.js", "moves.js", "looks.js", "compose.js", "props.js", "stage.js", "bodylab.js", "manifest.webmanifest", "icon-180.png",
+   "assets/manifest.json", "assets/sheet0.png", "assets/sheet1.png", "assets/sheet2.png", "assets/sheet3.png", "assets/sheet4.png", "assets/sheet5.png", "assets/sheet6.png", "assets/sheet7.png", "assets/sheet_rummy.png", "assets/sheet_tease.png", "assets/sheet_counter.png", "assets/sheet_v4_0.png", "assets/sheet_v4_1.png", "assets/sheet_v4_2.png", "assets/sheet_v4_3.png", "assets/sheet_v4_4.png", "assets/sheet_v4_5.png", "assets/sheet_v4_6.png", "assets/sheet_v4_7.png", "assets/sheet_v4_8.png", "assets/sheet_v4_9.png", "assets/font.png", "assets/light_masks.png", "assets/sheet_house.png"];
+ self.addEventListener("install", e => e.waitUntil(caches.open(C).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));

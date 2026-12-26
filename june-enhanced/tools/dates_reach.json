@@ -1,0 +1,8 @@
+{
+"picnic|feed_egg": {"places": {"EGG": [58, 191, 8, {"side_lean": -13, "lean": 20, "heels": 0.6}], "OUT": [52, 152, 8, {}], "HOME": [58, 170, 5, {}]}, "seq": ["HOME", "EGG", "EGG", "OUT", "OUT", "HOME"]},
+"icecream|feed_icecream": {"places": {"SPOON": [116, 119, 5, {"side_lean": 4}], "LIFT": [110, 113, 6, {"side_lean": 3}], "OUT": [108, 146, 8, {}]}, "seq": ["SPOON", "SPOON", "LIFT", "OUT", "OUT", "LIFT", "SPOON", "SPOON"]},
+"diner|feed_fry": {"places": {"FRY": [50, 162, 6, {"side_lean": -4, "lean": 6}], "OUT": [55, 138, 8, {}]}, "seq": ["FRY", "FRY", "OUT", "OUT"]},
+"diner|feed_burger": {"places": {"FORK": [80, 159, 8, {"lean": 4}], "BITE": [66, 161, 8, {"side_lean": -2, "lean": 6}, [0, 6.6, 0]], "OUT": [55, 142, 8, {}]}, "seq": ["FORK", "FORK", "BITE", "BITE", "OUT", "OUT", "FORK", "FORK"]},
+"drivein|feed_popcorn": {"places": {"CORN": [68, 153, 5, {}], "OUT": [55, 149, 3, {}]}, "seq": ["CORN", "CORN", "OUT", "OUT"]},
+"dinner|feed_steak": {"places": {"FORK": [73, 166, 8, {"lean": 5}], "BITE": [57, 172, 8, {"side_lean": -2, "lean": 8}, [0, 6.6, 0]], "OUT": [53, 144, 8, {}]}, "seq": ["FORK", "FORK", "BITE", "BITE", "OUT", "OUT", "FORK", "FORK"]}
+}

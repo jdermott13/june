@@ -1,0 +1,5 @@
+const http=require("http"),fs=require("fs"),path=require("path"),{chromium}=require("playwright");
+const MIME={".html":"text/html",".js":"text/javascript",".json":"application/json",".png":"image/png"};
+exports.open=async(root,o={})=>{const log=[];const srv=http.createServer((q,r)=>{const f=path.join(root,decodeURIComponent(q.url.split("?")[0]));log.push(q.url);if(o.block&&o.block.test(q.url)){r.writeHead(404);return r.end();}fs.readFile(f.endsWith("/")?f+"index.html":f,(e,b)=>{if(e){r.writeHead(404);return r.end();}r.writeHead(200,{"content-type":MIME[path.extname(f)]||"application/octet-stream"});r.end(b);});});
+ await new Promise(r=>srv.listen(0,"127.0.0.1",r));const b=await chromium.launch({executablePath:"/opt/pw-browsers/chromium"}),cx=await b.newContext({viewport:{width:390,height:844},serviceWorkers:"block"}),pg=await cx.newPage(),errs=[];pg.on("pageerror",e=>errs.push(String(e)));
+ await pg.goto(`http://127.0.0.1:${srv.address().port}/index.html${o.q||""}`);return {pg,errs,log,cx,close:async()=>{await b.close();srv.close();}};};

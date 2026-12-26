@@ -1,0 +1,121 @@
+OK   blue             take_up(bouquet)              {"underwear":0,"nipple":0}
+OK   blue             take_up(chocolate_box)        {"underwear":0,"nipple":0}
+OK   blue             take_up(coffee_cup)           {"underwear":0,"nipple":0}
+OK   blue             take_up_one(record)           {"underwear":0,"nipple":0}
+OK   blue             take_up_one(perfume)          {"underwear":0,"nipple":0}
+OK   blue             put_back(bouquet)             {"underwear":0,"nipple":0}
+OK   blue             put_back(chocolate_box)       {"underwear":0,"nipple":0}
+OK   blue             put_back(coffee_cup)          {"underwear":0,"nipple":0}
+OK   blue             put_back_one(record)          {"underwear":0,"nipple":0}
+OK   blue             put_back_one(perfume)         {"underwear":0,"nipple":0}
+OK   blue             carry_toward(bouquet)         {"underwear":0,"nipple":0}
+OK   blue             carry_toward(chocolate_box)   {"underwear":0,"nipple":0}
+OK   blue             carry_toward(coffee_cup)      {"underwear":0,"nipple":0}
+OK   blue             carry_toward_one(record)      {"underwear":0,"nipple":0}
+OK   blue             carry_toward_one(perfume)     {"underwear":0,"nipple":0}
+OK   blue             carry_away(bouquet)           {"underwear":0,"nipple":0}
+OK   blue             carry_away(chocolate_box)     {"underwear":0,"nipple":0}
+OK   blue             carry_away(coffee_cup)        {"underwear":0,"nipple":0}
+OK   blue             carry_away_one(record)        {"underwear":0,"nipple":0}
+OK   blue             carry_away_one(perfume)       {"underwear":0,"nipple":0}
+OK   blue             carry_left(bouquet)           {"underwear":0,"nipple":0}
+OK   blue             carry_left(chocolate_box)     {"underwear":0,"nipple":0}
+OK   blue             carry_left(coffee_cup)        {"underwear":0,"nipple":0}
+OK   blue             carry_left_one(record)        {"underwear":0,"nipple":0}
+OK   blue             carry_left_one(perfume)       {"underwear":0,"nipple":0}
+OK   blue             carry_right(bouquet)          {"underwear":0,"nipple":0}
+OK   blue             carry_right(chocolate_box)    {"underwear":0,"nipple":0}
+OK   blue             carry_right(coffee_cup)       {"underwear":0,"nipple":0}
+OK   blue             carry_right_one(record)       {"underwear":0,"nipple":0}
+OK   blue             carry_right_one(perfume)      {"underwear":0,"nipple":0}
+OK   emerald          take_up(bouquet)              {"underwear":0,"nipple":0}
+OK   emerald          take_up(chocolate_box)        {"underwear":0,"nipple":0}
+OK   emerald          take_up(coffee_cup)           {"underwear":0,"nipple":0}
+OK   emerald          take_up_one(record)           {"underwear":0,"nipple":0}
+OK   emerald          take_up_one(perfume)          {"underwear":0,"nipple":0}
+OK   emerald          put_back(bouquet)             {"underwear":0,"nipple":0}
+OK   emerald          put_back(chocolate_box)       {"underwear":0,"nipple":0}
+OK   emerald          put_back(coffee_cup)          {"underwear":0,"nipple":0}
+OK   emerald          put_back_one(record)          {"underwear":0,"nipple":0}
+OK   emerald          put_back_one(perfume)         {"underwear":0,"nipple":0}
+OK   emerald          carry_toward(bouquet)         {"underwear":0,"nipple":0}
+OK   emerald          carry_toward(chocolate_box)   {"underwear":0,"nipple":0}
+OK   emerald          carry_toward(coffee_cup)      {"underwear":0,"nipple":0}
+OK   emerald          carry_toward_one(record)      {"underwear":0,"nipple":0}
+OK   emerald          carry_toward_one(perfume)     {"underwear":0,"nipple":0}
+OK   emerald          carry_away(bouquet)           {"underwear":0,"nipple":0}
+OK   emerald          carry_away(chocolate_box)     {"underwear":0,"nipple":0}
+OK   emerald          carry_away(coffee_cup)        {"underwear":0,"nipple":0}
+OK   emerald          carry_away_one(record)        {"underwear":0,"nipple":0}
+OK   emerald          carry_away_one(perfume)       {"underwear":0,"nipple":0}
+OK   emerald          carry_left(bouquet)           {"underwear":0,"nipple":0}
+OK   emerald          carry_left(chocolate_box)     {"underwear":0,"nipple":0}
+OK   emerald          carry_left(coffee_cup)        {"underwear":0,"nipple":0}
+OK   emerald          carry_left_one(record)        {"underwear":0,"nipple":0}
+OK   emerald          carry_left_one(perfume)       {"underwear":0,"nipple":0}
+OK   emerald          carry_right(bouquet)          {"underwear":0,"nipple":0}
+OK   emerald          carry_right(chocolate_box)    {"underwear":0,"nipple":0}
+OK   emerald          carry_right(coffee_cup)       {"underwear":0,"nipple":0}
+OK   emerald          carry_right_one(record)       {"underwear":0,"nipple":0}
+OK   emerald          carry_right_one(perfume)      {"underwear":0,"nipple":0}
+OK   chemise (red)    take_up(bouquet)              {"underwear":0,"nipple":0}
+OK   chemise (red)    take_up(chocolate_box)        {"underwear":0,"nipple":0}
+OK   chemise (red)    take_up(coffee_cup)           {"underwear":0,"nipple":0}
+OK   chemise (red)    take_up_one(record)           {"underwear":0,"nipple":0}
+OK   chemise (red)    take_up_one(perfume)          {"underwear":0,"nipple":0}
+OK   chemise (red)    put_back(bouquet)             {"underwear":0,"nipple":0}
+OK   chemise (red)    put_back(chocolate_box)       {"underwear":0,"nipple":0}
+OK   chemise (red)    put_back(coffee_cup)          {"underwear":0,"nipple":0}
+OK   chemise (red)    put_back_one(record)          {"underwear":0,"nipple":0}
+OK   chemise (red)    put_back_one(perfume)         {"underwear":0,"nipple":0}
+OK   chemise (red)    carry_toward(bouquet)         {"underwear":0,"nipple":0}
+OK   chemise (red)    carry_toward(chocolate_box)   {"underwear":0,"nipple":0}
+OK   chemise (red)    carry_toward(coffee_cup)      {"underwear":0,"nipple":0}
+OK   chemise (red)    carry_toward_one(record)      {"underwear":0,"nipple":0}
+OK   chemise (red)    carry_toward_one(perfume)     {"underwear":0,"nipple":0}
+OK   chemise (red)    carry_away(bouquet)           {"underwear":0,"nipple":0}
+OK   chemise (red)    carry_away(chocolate_box)     {"underwear":0,"nipple":0}
+OK   chemise (red)    carry_away(coffee_cup)        {"underwear":0,"nipple":0}
+OK   chemise (red)    carry_away_one(record)        {"underwear":0,"nipple":0}
+OK   chemise (red)    carry_away_one(perfume)       {"underwear":0,"nipple":0}
+OK   chemise (red)    carry_left(bouquet)           {"underwear":0,"nipple":0}
+OK   chemise (red)    carry_left(chocolate_box)     {"underwear":0,"nipple":0}
+OK   chemise (red)    carry_left(coffee_cup)        {"underwear":0,"nipple":0}
+OK   chemise (red)    carry_left_one(record)        {"underwear":0,"nipple":0}
+OK   chemise (red)    carry_left_one(perfume)       {"underwear":0,"nipple":0}
+OK   chemise (red)    carry_right(bouquet)          {"underwear":0,"nipple":0}
+OK   chemise (red)    carry_right(chocolate_box)    {"underwear":0,"nipple":0}
+OK   chemise (red)    carry_right(coffee_cup)       {"underwear":0,"nipple":0}
+OK   chemise (red)    carry_right_one(record)       {"underwear":0,"nipple":0}
+OK   chemise (red)    carry_right_one(perfume)      {"underwear":0,"nipple":0}
+OK   robe+black+A     take_up(bouquet)              {"underwear":0,"nipple":0}
+OK   robe+black+A     take_up(chocolate_box)        {"underwear":0,"nipple":0}
+OK   robe+black+A     take_up(coffee_cup)           {"underwear":0,"nipple":0}
+OK   robe+black+A     take_up_one(record)           {"underwear":0,"nipple":0}
+OK   robe+black+A     take_up_one(perfume)          {"underwear":0,"nipple":0}
+OK   robe+black+A     put_back(bouquet)             {"underwear":0,"nipple":0}
+OK   robe+black+A     put_back(chocolate_box)       {"underwear":0,"nipple":0}
+OK   robe+black+A     put_back(coffee_cup)          {"underwear":0,"nipple":0}
+OK   robe+black+A     put_back_one(record)          {"underwear":0,"nipple":0}
+OK   robe+black+A     put_back_one(perfume)         {"underwear":0,"nipple":0}
+OK   robe+black+A     carry_toward(bouquet)         {"underwear":0,"nipple":0}
+OK   robe+black+A     carry_toward(chocolate_box)   {"underwear":0,"nipple":0}
+OK   robe+black+A     carry_toward(coffee_cup)      {"underwear":0,"nipple":0}
+OK   robe+black+A     carry_toward_one(record)      {"underwear":0,"nipple":0}
+OK   robe+black+A     carry_toward_one(perfume)     {"underwear":0,"nipple":0}
+OK   robe+black+A     carry_away(bouquet)           {"underwear":0,"nipple":0}
+OK   robe+black+A     carry_away(chocolate_box)     {"underwear":0,"nipple":0}
+OK   robe+black+A     carry_away(coffee_cup)        {"underwear":0,"nipple":0}
+OK   robe+black+A     carry_away_one(record)        {"underwear":0,"nipple":0}
+OK   robe+black+A     carry_away_one(perfume)       {"underwear":0,"nipple":0}
+OK   robe+black+A     carry_left(bouquet)           {"underwear":0,"nipple":0}
+OK   robe+black+A     carry_left(chocolate_box)     {"underwear":0,"nipple":0}
+OK   robe+black+A     carry_left(coffee_cup)        {"underwear":0,"nipple":0}
+OK   robe+black+A     carry_left_one(record)        {"underwear":0,"nipple":0}
+OK   robe+black+A     carry_left_one(perfume)       {"underwear":0,"nipple":0}
+OK   robe+black+A     carry_right(bouquet)          {"underwear":0,"nipple":0}
+OK   robe+black+A     carry_right(chocolate_box)    {"underwear":0,"nipple":0}
+OK   robe+black+A     carry_right(coffee_cup)       {"underwear":0,"nipple":0}
+OK   robe+black+A     carry_right_one(record)       {"underwear":0,"nipple":0}
+OK   robe+black+A     carry_right_one(perfume)      {"underwear":0,"nipple":0}
+SUMMARY props tier 4 combos 4-8: 120 checked, 0 failed

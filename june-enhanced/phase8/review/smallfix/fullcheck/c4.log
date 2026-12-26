@@ -1,0 +1,259 @@
+OK   blue             idle              {"underwear":0,"nipple":0}
+OK   blue             idle_shift        {"underwear":0,"nipple":0}
+OK   blue             stand_B           {"underwear":0,"nipple":0}
+OK   blue             walk_toward       {"underwear":0,"nipple":0}
+OK   blue             walk_away         {"underwear":0,"nipple":0}
+OK   blue             walk_left         {"underwear":0,"nipple":0}
+OK   blue             walk_right        {"underwear":0,"nipple":0}
+OK   blue             turn_around       {"underwear":0,"nipple":0}
+OK   blue             turn_front        {"underwear":0,"nipple":0}
+OK   blue             sit_down          {"underwear":0,"nipple":0}
+OK   blue             sit_idle          {"underwear":0,"nipple":0}
+OK   blue             cross_legs        {"underwear":0,"nipple":0}
+OK   blue             stand_up          {"underwear":0,"nipple":0}
+OK   blue             kneel_down        {"underwear":0,"nipple":0}
+OK   blue             kneel_up          {"underwear":0,"nipple":0}
+OK   blue             lie_down          {"underwear":0,"nipple":0}
+OK   blue             sleep             {"underwear":0,"nipple":0}
+OK   blue             get_up            {"underwear":0,"nipple":0}
+OK   blue             reach_high        {"underwear":0,"nipple":0}
+OK   blue             pick_up           {"underwear":0,"nipple":0}
+OK   blue             put_down          {"underwear":0,"nipple":0}
+OK   blue             hand_over         {"underwear":0,"nipple":0}
+OK   blue             hold_item         {"underwear":0,"nipple":0}
+OK   blue             hold_item_both    {"underwear":0,"nipple":0}
+OK   blue             show_item         {"underwear":0,"nipple":0}
+OK   blue             wave              {"underwear":0,"nipple":0}
+OK   blue             blow_kiss         {"underwear":0,"nipple":0}
+OK   blue             hug               {"underwear":0,"nipple":0}
+OK   blue             kiss              {"underwear":0,"nipple":0}
+OK   blue             curtsy            {"underwear":0,"nipple":0}
+OK   blue             nod_yes           {"underwear":0,"nipple":0}
+OK   blue             shake_no          {"underwear":0,"nipple":0}
+OK   blue             beckon            {"underwear":0,"nipple":0}
+OK   blue             shy_sway          {"underwear":0,"nipple":0}
+OK   blue             stir_bowl         {"underwear":0,"nipple":0}
+OK   blue             stir_pot          {"underwear":0,"nipple":0}
+OK   blue             wipe_counter      {"underwear":0,"nipple":0}
+OK   blue             dust              {"underwear":0,"nipple":0}
+OK   blue             sweep             {"underwear":0,"nipple":0}
+OK   blue             sew               {"underwear":0,"nipple":0}
+OK   blue             knit              {"underwear":0,"nipple":0}
+OK   blue             jump_joy          {"underwear":0,"nipple":0}
+OK   blue             surprised         {"underwear":0,"nipple":0}
+OK   blue             pouty             {"underwear":0,"nipple":0}
+OK   blue             flowers           {"underwear":0,"nipple":0}
+OK   blue             chocolates        {"underwear":0,"nipple":0}
+OK   blue             twirl             {"underwear":0,"nipple":0}
+OK   blue             sway_dance        {"underwear":0,"nipple":0}
+OK   blue             lift_hem          {"underwear":0,"nipple":0}
+OK   blue             lift_hem_high     {"underwear":0,"nipple":0}
+OK   blue             skirt_swish       {"underwear":0,"nipple":0}
+OK   blue             smooth_skirt      {"underwear":0,"nipple":0}
+OK   blue             model_A           {"underwear":0,"nipple":0}
+OK   blue             model_B           {"underwear":0,"nipple":0}
+OK   blue             stretch           {"underwear":0,"nipple":0}
+OK   blue             bend_counter      {"underwear":0,"nipple":0}
+OK   blue             hike_counter      {"underwear":0,"nipple":0}
+OK   blue             bend_table        {"underwear":0,"nipple":0}
+OK   blue             hike_table        {"underwear":0,"nipple":0}
+OK   blue             perch_up          {"underwear":0,"nipple":0}
+OK   blue             perch_down        {"underwear":0,"nipple":0}
+OK   blue             perch             {"underwear":0,"nipple":0}
+OK   blue             part_knees        {"underwear":0,"nipple":0}
+OK   blue             strap             {"underwear":0,"nipple":0}
+OK   blue             tie_hair          {"underwear":0,"nipple":0}
+OK   blue             after_glow        {"underwear":0,"nipple":0}
+OK   blue             tease_sway        {"underwear":0,"nipple":0}
+OK   blue             tease_hem         {"underwear":0,"nipple":0}
+OK   blue             rummy_cards       {"underwear":0,"nipple":0}
+OK   blue             rummy_shed        {"underwear":0,"nipple":0}
+OK   blue             rummy_last        {"underwear":0,"nipple":0}
+OK   blue             undress_slip      {"underwear":0,"nipple":0}
+OK   blue             undress_A         {"underwear":0,"nipple":0}
+OK   blue             undress_B         {"underwear":0,"nipple":0}
+OK   blue             take_up           {"underwear":0,"nipple":0}
+OK   blue             take_up_one       {"underwear":0,"nipple":0}
+OK   blue             put_back          {"underwear":0,"nipple":0}
+OK   blue             put_back_one      {"underwear":0,"nipple":0}
+OK   blue             carry_toward      {"underwear":0,"nipple":0}
+OK   blue             carry_toward_one  {"underwear":0,"nipple":0}
+OK   blue             carry_away        {"underwear":0,"nipple":0}
+OK   blue             carry_away_one    {"underwear":0,"nipple":0}
+OK   blue             carry_left        {"underwear":0,"nipple":0}
+OK   blue             carry_left_one    {"underwear":0,"nipple":0}
+OK   blue             carry_right       {"underwear":0,"nipple":0}
+OK   blue             carry_right_one   {"underwear":0,"nipple":0}
+OK   emerald          idle              {"underwear":0,"nipple":0}
+OK   emerald          idle_shift        {"underwear":0,"nipple":0}
+OK   emerald          stand_B           {"underwear":0,"nipple":0}
+OK   emerald          walk_toward       {"underwear":0,"nipple":0}
+OK   emerald          walk_away         {"underwear":0,"nipple":0}
+OK   emerald          walk_left         {"underwear":0,"nipple":0}
+OK   emerald          walk_right        {"underwear":0,"nipple":0}
+OK   emerald          turn_around       {"underwear":0,"nipple":0}
+OK   emerald          turn_front        {"underwear":0,"nipple":0}
+OK   emerald          sit_down          {"underwear":0,"nipple":0}
+OK   emerald          sit_idle          {"underwear":0,"nipple":0}
+OK   emerald          cross_legs        {"underwear":0,"nipple":0}
+OK   emerald          stand_up          {"underwear":0,"nipple":0}
+OK   emerald          kneel_down        {"underwear":0,"nipple":0}
+OK   emerald          kneel_up          {"underwear":0,"nipple":0}
+OK   emerald          lie_down          {"underwear":0,"nipple":0}
+OK   emerald          sleep             {"underwear":0,"nipple":0}
+OK   emerald          get_up            {"underwear":0,"nipple":0}
+OK   emerald          reach_high        {"underwear":0,"nipple":0}
+OK   emerald          pick_up           {"underwear":0,"nipple":0}
+OK   emerald          put_down          {"underwear":0,"nipple":0}
+OK   emerald          hand_over         {"underwear":0,"nipple":0}
+OK   emerald          hold_item         {"underwear":0,"nipple":0}
+OK   emerald          hold_item_both    {"underwear":0,"nipple":0}
+OK   emerald          show_item         {"underwear":0,"nipple":0}
+OK   emerald          wave              {"underwear":0,"nipple":0}
+OK   emerald          blow_kiss         {"underwear":0,"nipple":0}
+OK   emerald          hug               {"underwear":0,"nipple":0}
+OK   emerald          kiss              {"underwear":0,"nipple":0}
+OK   emerald          curtsy            {"underwear":0,"nipple":0}
+OK   emerald          nod_yes           {"underwear":0,"nipple":0}
+OK   emerald          shake_no          {"underwear":0,"nipple":0}
+OK   emerald          beckon            {"underwear":0,"nipple":0}
+OK   emerald          shy_sway          {"underwear":0,"nipple":0}
+OK   emerald          stir_bowl         {"underwear":0,"nipple":0}
+OK   emerald          stir_pot          {"underwear":0,"nipple":0}
+OK   emerald          wipe_counter      {"underwear":0,"nipple":0}
+OK   emerald          dust              {"underwear":0,"nipple":0}
+OK   emerald          sweep             {"underwear":0,"nipple":0}
+OK   emerald          sew               {"underwear":0,"nipple":0}
+OK   emerald          knit              {"underwear":0,"nipple":0}
+OK   emerald          jump_joy          {"underwear":0,"nipple":0}
+OK   emerald          surprised         {"underwear":0,"nipple":0}
+OK   emerald          pouty             {"underwear":0,"nipple":0}
+OK   emerald          flowers           {"underwear":0,"nipple":0}
+OK   emerald          chocolates        {"underwear":0,"nipple":0}
+OK   emerald          twirl             {"underwear":0,"nipple":0}
+OK   emerald          sway_dance        {"underwear":0,"nipple":0}
+OK   emerald          lift_hem          {"underwear":0,"nipple":0}
+OK   emerald          lift_hem_high     {"underwear":0,"nipple":0}
+OK   emerald          skirt_swish       {"underwear":0,"nipple":0}
+OK   emerald          smooth_skirt      {"underwear":0,"nipple":0}
+OK   emerald          model_A           {"underwear":0,"nipple":0}
+OK   emerald          model_B           {"underwear":0,"nipple":0}
+OK   emerald          stretch           {"underwear":0,"nipple":0}
+OK   emerald          bend_counter      {"underwear":0,"nipple":0}
+OK   emerald          hike_counter      {"underwear":0,"nipple":0}
+OK   emerald          bend_table        {"underwear":0,"nipple":0}
+OK   emerald          hike_table        {"underwear":0,"nipple":0}
+OK   emerald          perch_up          {"underwear":0,"nipple":0}
+OK   emerald          perch_down        {"underwear":0,"nipple":0}
+OK   emerald          perch             {"underwear":0,"nipple":0}
+OK   emerald          part_knees        {"underwear":0,"nipple":0}
+OK   emerald          strap             {"underwear":0,"nipple":0}
+OK   emerald          tie_hair          {"underwear":0,"nipple":0}
+OK   emerald          after_glow        {"underwear":0,"nipple":0}
+OK   emerald          tease_sway        {"underwear":0,"nipple":0}
+OK   emerald          tease_hem         {"underwear":0,"nipple":0}
+OK   emerald          rummy_cards       {"underwear":0,"nipple":0}
+OK   emerald          rummy_shed        {"underwear":0,"nipple":0}
+OK   emerald          rummy_last        {"underwear":0,"nipple":0}
+OK   emerald          undress_slip      {"underwear":0,"nipple":0}
+OK   emerald          undress_A         {"underwear":0,"nipple":0}
+OK   emerald          undress_B         {"underwear":0,"nipple":0}
+OK   emerald          take_up           {"underwear":0,"nipple":0}
+OK   emerald          take_up_one       {"underwear":0,"nipple":0}
+OK   emerald          put_back          {"underwear":0,"nipple":0}
+OK   emerald          put_back_one      {"underwear":0,"nipple":0}
+OK   emerald          carry_toward      {"underwear":0,"nipple":0}
+OK   emerald          carry_toward_one  {"underwear":0,"nipple":0}
+OK   emerald          carry_away        {"underwear":0,"nipple":0}
+OK   emerald          carry_away_one    {"underwear":0,"nipple":0}
+OK   emerald          carry_left        {"underwear":0,"nipple":0}
+OK   emerald          carry_left_one    {"underwear":0,"nipple":0}
+OK   emerald          carry_right       {"underwear":0,"nipple":0}
+OK   emerald          carry_right_one   {"underwear":0,"nipple":0}
+OK   chemise (red)    idle              {"underwear":0,"nipple":0}
+OK   chemise (red)    idle_shift        {"underwear":0,"nipple":0}
+OK   chemise (red)    stand_B           {"underwear":0,"nipple":0}
+OK   chemise (red)    walk_toward       {"underwear":0,"nipple":0}
+OK   chemise (red)    walk_away         {"underwear":0,"nipple":0}
+OK   chemise (red)    walk_left         {"underwear":0,"nipple":0}
+OK   chemise (red)    walk_right        {"underwear":0,"nipple":0}
+OK   chemise (red)    turn_around       {"underwear":0,"nipple":0}
+OK   chemise (red)    turn_front        {"underwear":0,"nipple":0}
+OK   chemise (red)    sit_down          {"underwear":0,"nipple":0}
+OK   chemise (red)    sit_idle          {"underwear":0,"nipple":0}
+OK   chemise (red)    cross_legs        {"underwear":0,"nipple":0}
+OK   chemise (red)    stand_up          {"underwear":0,"nipple":0}
+OK   chemise (red)    kneel_down        {"underwear":0,"nipple":0}
+OK   chemise (red)    kneel_up          {"underwear":0,"nipple":0}
+OK   chemise (red)    lie_down          {"underwear":0,"nipple":0}
+OK   chemise (red)    sleep             {"underwear":0,"nipple":0}
+OK   chemise (red)    get_up            {"underwear":0,"nipple":0}
+OK   chemise (red)    reach_high        {"underwear":0,"nipple":0}
+OK   chemise (red)    pick_up           {"underwear":0,"nipple":0}
+OK   chemise (red)    put_down          {"underwear":0,"nipple":0}
+OK   chemise (red)    hand_over         {"underwear":0,"nipple":0}
+OK   chemise (red)    hold_item         {"underwear":0,"nipple":0}
+OK   chemise (red)    hold_item_both    {"underwear":0,"nipple":0}
+OK   chemise (red)    show_item         {"underwear":0,"nipple":0}
+OK   chemise (red)    wave              {"underwear":0,"nipple":0}
+OK   chemise (red)    blow_kiss         {"underwear":0,"nipple":0}
+OK   chemise (red)    hug               {"underwear":0,"nipple":0}
+OK   chemise (red)    kiss              {"underwear":0,"nipple":0}
+OK   chemise (red)    curtsy            {"underwear":0,"nipple":0}
+OK   chemise (red)    nod_yes           {"underwear":0,"nipple":0}
+OK   chemise (red)    shake_no          {"underwear":0,"nipple":0}
+OK   chemise (red)    beckon            {"underwear":0,"nipple":0}
+OK   chemise (red)    shy_sway          {"underwear":0,"nipple":0}
+OK   chemise (red)    stir_bowl         {"underwear":0,"nipple":0}
+OK   chemise (red)    stir_pot          {"underwear":0,"nipple":0}
+OK   chemise (red)    wipe_counter      {"underwear":0,"nipple":0}
+OK   chemise (red)    dust              {"underwear":0,"nipple":0}
+OK   chemise (red)    sweep             {"underwear":0,"nipple":0}
+OK   chemise (red)    sew               {"underwear":0,"nipple":0}
+OK   chemise (red)    knit              {"underwear":0,"nipple":0}
+OK   chemise (red)    jump_joy          {"underwear":0,"nipple":0}
+OK   chemise (red)    surprised         {"underwear":0,"nipple":0}
+OK   chemise (red)    pouty             {"underwear":0,"nipple":0}
+OK   chemise (red)    flowers           {"underwear":0,"nipple":0}
+OK   chemise (red)    chocolates        {"underwear":0,"nipple":0}
+OK   chemise (red)    twirl             {"underwear":0,"nipple":0}
+OK   chemise (red)    sway_dance        {"underwear":0,"nipple":0}
+OK   chemise (red)    lift_hem          {"underwear":0,"nipple":0}
+OK   chemise (red)    lift_hem_high     {"underwear":0,"nipple":0}
+OK   chemise (red)    skirt_swish       {"underwear":0,"nipple":0}
+OK   chemise (red)    smooth_skirt      {"underwear":0,"nipple":0}
+OK   chemise (red)    model_A           {"underwear":0,"nipple":0}
+OK   chemise (red)    model_B           {"underwear":0,"nipple":0}
+OK   chemise (red)    stretch           {"underwear":0,"nipple":0}
+OK   chemise (red)    bend_counter      {"underwear":0,"nipple":0}
+OK   chemise (red)    hike_counter      {"underwear":0,"nipple":0}
+OK   chemise (red)    bend_table        {"underwear":0,"nipple":0}
+OK   chemise (red)    hike_table        {"underwear":0,"nipple":0}
+OK   chemise (red)    perch_up          {"underwear":0,"nipple":0}
+OK   chemise (red)    perch_down        {"underwear":0,"nipple":0}
+OK   chemise (red)    perch             {"underwear":0,"nipple":0}
+OK   chemise (red)    part_knees        {"underwear":0,"nipple":0}
+OK   chemise (red)    strap             {"underwear":0,"nipple":0}
+OK   chemise (red)    tie_hair          {"underwear":0,"nipple":0}
+OK   chemise (red)    after_glow        {"underwear":0,"nipple":0}
+OK   chemise (red)    tease_sway        {"underwear":0,"nipple":0}
+OK   chemise (red)    tease_hem         {"underwear":0,"nipple":0}
+OK   chemise (red)    rummy_cards       {"underwear":0,"nipple":0}
+OK   chemise (red)    rummy_shed        {"underwear":0,"nipple":0}
+OK   chemise (red)    rummy_last        {"underwear":0,"nipple":0}
+OK   chemise (red)    undress_slip      {"underwear":0,"nipple":0}
+OK   chemise (red)    undress_A         {"underwear":0,"nipple":0}
+OK   chemise (red)    undress_B         {"underwear":0,"nipple":0}
+OK   chemise (red)    take_up           {"underwear":0,"nipple":0}
+OK   chemise (red)    take_up_one       {"underwear":0,"nipple":0}
+OK   chemise (red)    put_back          {"underwear":0,"nipple":0}
+OK   chemise (red)    put_back_one      {"underwear":0,"nipple":0}
+OK   chemise (red)    carry_toward      {"underwear":0,"nipple":0}
+OK   chemise (red)    carry_toward_one  {"underwear":0,"nipple":0}
+OK   chemise (red)    carry_away        {"underwear":0,"nipple":0}
+OK   chemise (red)    carry_away_one    {"underwear":0,"nipple":0}
+OK   chemise (red)    carry_left        {"underwear":0,"nipple":0}
+OK   chemise (red)    carry_left_one    {"underwear":0,"nipple":0}
+OK   chemise (red)    carry_right       {"underwear":0,"nipple":0}
+OK   chemise (red)    carry_right_one   {"underwear":0,"nipple":0}
+SUMMARY combos 4-7: 258 checked, 0 failed

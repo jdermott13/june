@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>June brain test</title>
+<meta name="claude:search" content="A small test bench that checks whether a page can ask Claude for answers. Buttons run a quick thought, an in-character chat reply, a tool call, a picture check and a burst of calls, and time each one. Results show in a log that can be copied. Styled like a 1950s kitchen notepad.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,700&family=Work+Sans:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4ead2,#1f2a2a);--card:light-dark(#fffaf0,#2b3838);--ink:light-dark(#2a1d14,#f1e7d2);--teal:light-dark(#2f8f86,#62c2b8);--red:light-dark(#c8432e,#ff7a63);--mute:light-dark(#6c5a48,#b8ab95)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Work Sans",system-ui,sans-serif;overflow-x:clip}
+header{background:var(--teal);color:#fffaf0;padding:22px 16px 18px}
+h1{font:700 clamp(30px,7vw,46px)/1.05 Fraunces,Georgia,serif;margin:0 0 6px}
+header p{margin:0;max-width:62ch}
+main{max-width:900px;margin:0 auto;padding:16px;display:grid;gap:16px}
+section{background:var(--card);border-radius:14px;padding:16px}
+h2{font:700 21px/1.2 Fraunces,Georgia,serif;margin:0 0 8px}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+button{font:600 16px "Work Sans",sans-serif;min-height:44px;padding:8px 14px;border-radius:10px;border:2px solid var(--teal);background:transparent;color:var(--ink);cursor:pointer}
+button.main{background:var(--red);border-color:var(--red);color:#fff}
+button:disabled{opacity:.45}
+button:focus-visible,input:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+input{font:16px "Work Sans",sans-serif;min-height:44px;padding:8px;border-radius:10px;border:2px solid var(--mute);background:var(--bg);color:var(--ink);width:100%}
+.row{display:flex;gap:8px}.row input{flex:1}
+#status{font-weight:600}
+.small{font-size:14px;color:var(--mute)}
+#say{white-space:pre-wrap;background:var(--bg);border-radius:10px;padding:10px;min-height:3em;margin-top:8px}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:left;padding:6px 4px;border-bottom:1px solid color-mix(in srgb,var(--mute) 35%,transparent);vertical-align:top}
+.ok{color:var(--teal);font-weight:600}.bad{color:var(--red);font-weight:600}
+pre{white-space:pre-wrap;font-size:13px;background:var(--bg);padding:10px;border-radius:10px;max-height:260px;overflow:auto}
+label{font-size:14px;color:var(--mute)}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:6.5em;margin-inline-start:-7em;color:var(--mute)}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head><body>
+<header><h1>Can June think from here?</h1>
+<p>A test bench for June (Enhanced). Each button asks Claude something the way June's brain would, and times it. Nothing here touches the game.</p></header>
+<main>
+<section>
+<h2>1. Is it switched on?</h2>
+<p id="status">Checking…</p>
+<p class="small" id="dev"></p>
+</section>
+
+<section>
+<h2>2. Note your usage first</h2>
+<p class="small">Open Settings, then Usage, in the Claude app and write the percentage here before you press Run all. Check it again after, so we can see what the tests cost.</p>
+<div class="grid2">
+<div><label for="u0">Usage before (%)</label><input id="u0" inputmode="decimal"></div>
+<div><label for="u1">Usage after (%)</label><input id="u1" inputmode="decimal"></div>
+</div>
+</section>
+
+<section>
+<h2>3. Run the tests</h2>
+<p class="small">Run all does tests A to E in order, about 16 asks in total. The first ask shows a permission prompt: tap Allow.</p>
+<div class="btns">
+<button class="main" id="all">Run all</button>
+<button id="tA">A. Quick thought</button>
+<button id="tB">B. Chat reply</button>
+<button id="tC">C. Tool use</button>
+<button id="tD">D. Picture</button>
+<button id="tE">E. Burst of 10</button>
+</div>
+<div id="say" aria-live="polite">June's words show here.</div>
+</section>
+
+<section>
+<h2>4. Say something to June</h2>
+<form class="row" id="chat"><input id="msg" placeholder="Hi June, how's your day?" autocomplete="off"><button>Send</button></form>
+<p class="small">Free typing, to feel the speed of a real chat. Each send is one ask.</p>
+</section>
+
+<section>
+<h2>5. Results</h2>
+<table class="stack"><thead><tr><th>Test</th><th>Result</th><th>First words</th><th>Total</th><th>Size</th></tr></thead><tbody id="res"></tbody></table>
+<div class="btns" style="margin-top:12px"><button class="main" id="copy">Copy results</button></div>
+<p class="small">Paste the copied results into the thread so I can read them.</p>
+<pre id="log"></pre>
+</section>
+</main>
+<script>
+{
+const $=id=>document.getElementById(id);
+const rows=[],logl=[];
+let sample=null,limits=null,busy=false;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const log=s=>{logl.push(new Date().toLocaleTimeString()+'  '+s);$('log').textContent=logl.join('\n')};
+const isIOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+$('dev').textContent='Device: '+(isIOS?'iPhone/iPad':'not iOS')+' · '+navigator.userAgent.slice(0,140);
+
+const JUNE="You are June, a warm, slightly shy 1950s housewife in a cozy little house in 1956. You love your husband (the player). Reply in character, 1 to 3 short sentences, period-appropriate, no modern references, no narration in brackets.";
+
+function addRow(name,ok,first,total,size,note){
+  rows.push({name,ok,first,total,size,note});
+  $('res').innerHTML=rows.map(r=>`<tr><td>${esc(r.name)}</td><td class="${r.ok?'ok':'bad'}">${esc(r.ok?'Worked':'Failed')}${r.note?' · '+esc(r.note):''}</td><td>${r.first==null?'–':(r.first/1000).toFixed(1)+' s'}</td><td>${r.total==null?'–':(r.total/1000).toFixed(1)+' s'}</td><td>${esc(r.size??'–')}</td></tr>`).join('');
+}
+function setBusy(b){busy=b;document.querySelectorAll('button').forEach(x=>{if(x.id!=='copy')x.disabled=b||!sample})}
+
+async function ask(name,input,opts={},stream=false){
+  const t0=performance.now();let first=null;
+  try{
+    const o={...opts,cache:false};
+    o.onText=({text})=>{if(first==null&&text&&!/^Thinking/.test(text))first=performance.now()-t0;if(stream)$('say').textContent=text};
+    const r=await sample(input,o);
+    const total=performance.now()-t0;
+    if(first==null)first=total;
+    const note=[r.modelApplied?('model '+(typeof r.modelApplied==='string'?r.modelApplied:JSON.stringify(r.modelApplied))):'',r.truncated?'cut short':''].filter(Boolean).join(', ');
+    log(`${name}: OK first ${(first/1000).toFixed(2)}s total ${(total/1000).toFixed(2)}s, ${r.text.length} chars ${note} :: ${r.text.slice(0,200).replace(/\n/g,' ')}`);
+    return {ok:true,r,first,total,note};
+  }catch(e){
+    const total=performance.now()-t0;
+    log(`${name}: FAILED after ${(total/1000).toFixed(2)}s code=${e&&e.code} msg=${e&&e.message}`);
+    return {ok:false,e,total,note:(e&&e.code)||'error'};
+  }
+}
+
+const tests={
+  async A(){
+    const p=`${JUNE}\nYou are deciding what to do next, privately. Situation: Tuesday 10:40 AM, kitchen. Energy 70, hunger 30, missing husband 55, house tidiness 40, boredom 60. Options: bake_pie, tidy_living_room, write_letter, listen_radio, nap. Reply ONLY with JSON: {"action": one option, "thought": a short private thought in June's voice}.`;
+    const x=await ask('A quick thought',p,{modelTier:'quick'});
+    let note=x.note;if(x.ok){try{const j=JSON.parse(x.r.text.replace(/^```(json)?|```$/g,'').trim());note=(note?note+', ':'')+'JSON ok: '+j.action;$('say').textContent='(thinks) '+j.thought}catch{note=(note?note+', ':'')+'JSON broke'}}
+    addRow('A. Quick thought (quick model)',x.ok,x.first,x.total,x.ok?x.r.text.length+' chars':null,note);
+  },
+  async B(){
+    const x=await ask('B chat reply',[{role:'user',content:JUNE+'\n\nHusband says: "I\'m home, darling! Something smells wonderful. What have you been up to all day?"'}],{modelTier:'default'},true);
+    addRow('B. Chat reply (normal model)',x.ok,x.first,x.total,x.ok?x.r.text.length+' chars':null,x.note);
+  },
+  async C(){
+    let used=[];
+    const tools=[
+      {name:'look_around',description:'Describe what June can see in the room she is in.',inputSchema:{type:'object',properties:{}},execute(){used.push('look_around');return {room:'kitchen',things:['stove (cold)','flour tin','apples in a bowl','radio','husband standing by the door']}}},
+      {name:'do_action',description:'Make June perform one action in the game.',inputSchema:{type:'object',properties:{action:{type:'string',enum:['bake_pie','hug_husband','wave','sit_down']}},required:['action']},execute(i){used.push('do_action:'+(i&&i.action));return {ok:true}}}
+    ];
+    const x=await ask('C tool use',JUNE+'\nYour husband just said "Surprise me!". First call look_around, then pick ONE action with do_action, then reply with what you say to him.',{modelTier:'default',tools},true);
+    addRow('C. Tool use (page functions)',x.ok&&used.length>0,x.first,x.total,x.ok?x.r.text.length+' chars':null,(x.ok?('tools called: '+(used.join(', ')||'none')):x.note));
+  },
+  async D(){
+    if(!limits||!limits.images){addRow('D. Picture',false,null,null,null,'pictures not allowed here');log('D picture: skipped, limits.images is '+(limits&&limits.images));return}
+    const c=document.createElement('canvas');c.width=128;c.height=96;const g=c.getContext('2d');
+    g.fillStyle='#bfe3d0';g.fillRect(0,0,128,96);g.fillStyle='#8a5a34';g.fillRect(0,70,128,26);
+    g.fillStyle='#e8e8e8';g.fillRect(84,40,30,30);g.fillStyle='#222';g.fillRect(88,44,22,4);
+    g.fillStyle='#f2c9a0';g.beginPath();g.arc(40,30,8,0,7);g.fill();g.fillStyle='#d23c5a';g.fillRect(32,38,16,26);
+    g.fillStyle='#e05050';g.beginPath();g.arc(60,64,4,0,7);g.fill();
+    const blob=await new Promise(r=>c.toBlob(r,'image/png'));
+    const x=await ask('D picture','This is a tiny pixel picture of a game room. In one sentence, what do you see? Mention any person and any appliance.',{modelTier:'quick',images:[blob]});
+    addRow('D. Picture check (quick model)',x.ok,x.first,x.total,x.ok?x.r.text.length+' chars':null,x.note+(x.ok?' · '+x.r.text.slice(0,80):''));
+  },
+  async E(){
+    let n=0,fails=0,t0=performance.now(),firsts=[];
+    for(let i=1;i<=10;i++){
+      const x=await ask('E burst '+i,`Reply with only the word "ok${i}".`,{modelTier:'quick'});
+      if(x.ok){n++;firsts.push(x.total)}else{fails++;if(x.e&&x.e.code==='rate_limited'){addRow('E. Burst of 10 (quick)',false,null,performance.now()-t0,n+' of 10','rate limited at ask '+i);return}}
+    }
+    const avg=firsts.length?firsts.reduce((a,b)=>a+b,0)/firsts.length:null;
+    addRow('E. Burst of 10 (quick)',fails===0,avg,performance.now()-t0,n+' of 10','avg per ask in First words');
+  }
+};
+
+async function run(keys){
+  if(busy||!sample)return;setBusy(true);
+  try{for(const k of keys){await tests[k]()}}finally{setBusy(false)}
+}
+$('all').onclick=()=>run(['A','B','C','D','E']);
+'ABCDE'.split('').forEach(k=>$('t'+k).onclick=()=>run([k]));
+
+$('chat').addEventListener('submit',async e=>{
+  e.preventDefault();const m=$('msg').value.trim();if(!m||busy||!sample)return;
+  $('msg').value='';setBusy(true);
+  const x=await ask('Chat',[{role:'user',content:JUNE+'\n\nHusband says: "'+m.replace(/"/g,"'")+'"'}],{modelTier:'default'},true);
+  addRow('Typed chat',x.ok,x.first,x.total,x.ok?x.r.text.length+' chars':null,x.note);
+  setBusy(false);
+});
+
+$('copy').onclick=async()=>{
+  const txt=['June brain test results','Device: '+(isIOS?'iOS':'other')+' | '+navigator.userAgent,'Limits: '+JSON.stringify(limits),'Usage before: '+($('u0').value||'?')+'%  after: '+($('u1').value||'?')+'%','',
+    ...rows.map(r=>`${r.name} | ${r.ok?'OK':'FAIL'} | first ${r.first==null?'-':(r.first/1000).toFixed(2)+'s'} | total ${r.total==null?'-':(r.total/1000).toFixed(2)+'s'} | ${r.size||'-'} | ${r.note||''}`),'','Log:',...logl].join('\n');
+  try{await navigator.clipboard.writeText(txt);$('copy').textContent='Copied!'}catch{$('copy').textContent='Copy blocked: select the log text below';}
+  setTimeout(()=>$('copy').textContent='Copy results',2500);
+};
+
+setBusy(true);busy=false;
+(async()=>{
+  const t0=performance.now();
+  for(let i=0;i<50&&!(window.claude&&window.claude.use);i++)await new Promise(r=>setTimeout(r,200));
+  let s=null;try{s=window.claude?await window.claude.use('sample'):null}catch(e){log('use() threw: '+e)}
+  const ms=Math.round(performance.now()-t0);
+  if(!s){$('status').textContent='Not available in this view. Asking Claude from a page does not work here.';$('status').className='bad';log('sample = null after '+ms+' ms');return}
+  sample=s;
+  try{limits=await s.limits()}catch(e){log('limits() failed: '+e)}
+  $('status').textContent='Yes, this page can ask Claude. Pictures: '+(limits&&limits.images?'allowed':'not allowed')+'.';$('status').className='ok';
+  log('sample ready after '+ms+' ms; limits='+JSON.stringify(limits));
+  setBusy(false);
+})();
+}
+</script>
+</body></html>

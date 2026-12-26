@@ -1,0 +1,222 @@
+// June (Enhanced): dates (22 Dec 2026). The places, prices, hours and everything she says there. The engine part is in
+// game.js ("dates"); the pictures are assets/sheet_dates.png + assets/dates.json (art/dates_art.py, tools/dates_june.js).
+// days: "any" = every day; "weekend" = Saturday, Sunday and his day off (S.dates.dayOff, Settings).
+// open: June's clock, [from, last start). cost: dollars for two. wear: the dress in the picture.
+// arrive / leave: one is picked per visit. moments: the "Together" buttons (each once per visit).
+// chat: her small talk when typed chat isn't available. see: what she can see there (for typed chat).
+"use strict";
+const DATE_DAYOFF = 3;                         // Wednesday
+const DATE_ORDER = ["walk", "icecream", "diner", "drivein", "drive", "picnic", "dance", "dinner"];
+const DATES = {
+  walk: { label: "An evening walk", name: "Evening walk", at: "on an evening walk", cost: 0, love: 3, tier: 0, days: "any", open: [H(17), H(21)], wear: "housedress", feels: { bored: -30, lonely: -40, sore: 5 },
+    see: "your own street at dusk: a purple and peach sky, a thin moon, a glowing street lamp, white picket fences, the neighbours' windows lit up yellow",
+    arrive: [
+      [[null, "(The street lamps are just coming on. June holds out her hand.)"], ["happy", "Come on, slowpoke. I want to see everybody's windows lit up."], ["bashful", "...You can hold it. My hand, I mean. That's what it's out here for."]],
+      [[null, "(The sky has gone all peach and purple over the rooftops.)"], ["surprised", "Oh, look at that sky! It looks like the inside of a seashell."], ["happy", "Let's go the long way round. Twice."]],
+      [[null, "(Somewhere down the block, somebody is practicing the piano. Badly.)"], ["wink", "That's the Miller boy. He's been stuck on the same four notes since August."], ["happy", "I sort of love it now."]]],
+    moments: [
+      { label: "Take her hand", lines: [
+        [["bashful", "Oh. Your hand's so warm."], ["neutral", "Back home we only held hands after the last street lamp, so Daddy couldn't see."], ["beaming", "And now we can do it right out here. In front of the whole street!"]],
+        [["happy", "There. That's better."], ["bashful", "I walk nicer when you've got hold of me. Isn't that silly?"]]] },
+      { label: "Look at the moon", lines: [
+        [["neutral", "It's only a sliver tonight."], ["down", "When you were in Korea I used to look at it and think, well, that's one thing we've both got."], ["bashful", "I like it much better from here."]],
+        [["happy", "Mother says you're supposed to turn over a coin when you see a new moon."], ["wink", "I haven't got a coin. I'll have to turn you over instead."]]] },
+      { label: "Pick your dream house", lines: [
+        [["beaming", "That one! With the round window. I'd put a cat in it."], ["neutral", "The window, not the house. Well, both."], ["happy", "But I'd miss ours. Our kitchen knows me."]],
+        [["neutral", "Mmm. The blue one has a lovely porch..."], ["bashful", "But it hasn't got you coming up the steps at five thirty. So ours wins."]]] },
+      { label: "Give her your jacket", lines: [
+        [["surprised", "Oh! You'll be cold."], ["bashful", "It smells like you. Aftershave and paper."], ["wink", "You might not get this back, mister."]],
+        [["happy", "It's miles too big. I look like a coat rack."], ["bashful", "...A very happy coat rack."]]] }],
+    leave: [
+      [["neutral", "There's our porch light. I left it on for us."], ["bashful", "Let's walk extra slow for the last bit."]],
+      [["happy", "My feet say home. The rest of me says once more around the block."], ["neutral", "...The feet win. Come on."]]],
+    chat: [["happy", "Somebody's having pot roast. Smell that?"], ["neutral", "I like it when it's quiet like this. It isn't lonely quiet. It's the other kind."], ["bashful", "People can see us, you know. ...Good."], ["wink", "Race you to the lamp post! ...No, wait, not in these shoes."], ["happy", "Look, a cat in the window. He's watching us like television."]] },
+
+  icecream: { label: "Ice cream parlor", name: "Ice cream parlor", at: "at the ice cream parlor", cost: 0.75, love: 4, tier: 0, days: "any", open: [H(11), H(21)], wear: "gingham", feels: { bored: -30, lonely: -35, hungry: -25 },
+    see: "a pink and white ice cream parlor: a big chocolate soda with two straws and a dish of two scoops on a little marble table, wire heart-back chairs, rows of syrup bottles, doughnuts under a glass dome",
+    arrive: [
+      [[null, "(A bell jingles over the door. Everything smells like vanilla.)"], ["beaming", "One chocolate soda, two straws. I already ordered. I couldn't help it!"], ["bashful", "Like Mr. Peabody's. Except nobody here knows our mothers."]],
+      [[null, "(June has picked the little table by the counter.)"], ["happy", "These chairs have hearts on the backs! Did you see?"], ["wink", "I'm sitting on it very carefully so I don't break its heart."]],
+      [[null, "(The boy behind the counter tips his paper hat.)"], ["surprised", "They have peach today. PEACH."], ["anxious", "Oh, but the chocolate... You'd better help me. I'll be here till Tuesday."]]],
+    moments: [
+      { label: "Share the soda", lines: [
+        [[null, "(Two straws. Your noses nearly touch.)"], ["bashful", "You're looking at me."], ["happy", "I'm drinking faster than you, you know. That's what you get for looking."]],
+        [["happy", "On three. One, two..."], [null, "(She starts on two.)"], ["wink", "What? I got excited."]]] },
+      { label: "Dab her nose with cream", lines: [
+        [["surprised", "You did NOT!"], [null, "(She goes cross-eyed trying to see it.)"], ["wink", "Come here. You've got something on your face too. ...You will in a second."]],
+        [["surprised", "Oh! In front of the ice cream man!"], ["bashful", "...Is it gone? You're smiling. It isn't gone, is it?"]]] },
+      { label: "Give her the cherry", lines: [
+        [["beaming", "The cherry? You're giving me the CHERRY?"], ["bashful", "That's how I knew, you know. At Mr. Peabody's. A boy who gives you his cherry is serious."]],
+        [["happy", "That's four cherries I've had off you since we married."], ["bashful", "I keep count of the nice things."]]] },
+      { label: "Ask about the old days", lines: [
+        [["neutral", "I used to save my typing money for one soda on Saturdays."], ["bashful", "And then you started turning up on Saturdays, so I started ironing my good blouse on Fridays."]],
+        [["happy", "You had that awful haircut. Your ears stuck out like a sugar bowl."], ["bashful", "I thought you were the handsomest boy in the county. I still think it. The ears helped."]]] }],
+    leave: [
+      [["down", "All gone. That's the sad noise, the slurpy one."], ["happy", "Take me home before I ask for the peach."]],
+      [["happy", "I'm so full I'll have to roll home."], ["bashful", "Thank you, sweetheart. That was just like it used to be. Only better."]]],
+    chat: [["happy", "If I had a shop I'd name a sundae after you. It'd have extra nuts."], ["neutral", "That little girl by the door has more on her dress than in her dish."], ["bashful", "My lips are cold. ...I'm only saying."], ["happy", "Vanilla's not plain. It's just shy."], ["surprised", "Twenty-five cents! It was fifteen back home."]] },
+
+  diner: { label: "Diner supper", name: "Diner", at: "at the diner", cost: 2, love: 5, tier: 0, days: "any", open: [H(16, 30), H(21)], wear: "gingham", eats: true, feels: { bored: -30, lonely: -40, hungry: -60, sore: -20 },
+    see: "a red booth in a chrome diner at sunset: a hamburger with french fries, a strawberry malt with two straws and coffee on the table, the pink neon DINER sign blinking outside the big window",
+    arrive: [
+      [[null, "(June slides into the red booth and bounces, just once.)"], ["happy", "I got us the window! You can watch the sign blink."], ["beaming", "And I don't have to wash a single dish. Not ONE."]],
+      [[null, "(The waitress calls everybody hon. She calls June hon twice.)"], ["happy", "I like her. She has a pencil in her hair. I always lose mine."], ["neutral", "Do you think they'd tell me what's in the gravy? If I asked nicely?"]],
+      [[null, "(The neon hums. Somebody drops a nickel in the jukebox.)"], ["surprised", "Oh, I know this one!"], ["bashful", "I'm not going to sing. ...I might hum."]]],
+    moments: [
+      { label: "Steal one of her fries", lines: [
+        [["surprised", "Hey! I counted those!"], ["wink", "That'll cost you a sip of your coffee. And a compliment."]],
+        [["pouty", "You said you weren't hungry. You always say you're not hungry."], ["happy", "I ordered extra. I know who I married."]]] },
+      { label: "Pick a jukebox song", lines: [
+        [["beaming", "You remembered! They played this one at the social!"], ["bashful", "You stepped on my foot. I told everyone it didn't hurt. It hurt for a WEEK."]],
+        [["happy", "Ooh, a slow one. In a diner!"], ["bashful", "My foot's tapping yours under the table. That's not an accident."]]] },
+      { label: "Split a slice of pie", lines: [
+        [["neutral", "Mmm. It's good. It's very good."], ["anxious", "Is it better than mine?"], ["beaming", "...You took too long, but you got there. Correct answer."]],
+        [["happy", "You get the point and I get the crust. That's marriage."], ["bashful", "I read that in a magazine. All right, I made it up."]]] },
+      { label: "Tell her about work", lines: [
+        [["neutral", "And did Mr. Hodges ever find his hat?"], ["surprised", "He was SITTING on it?"], ["beaming", "Oh, I wish I'd been there. Tell me again, and do his voice."]],
+        [["happy", "I like it when you talk about the office. I can see you in there, all serious."], ["bashful", "I'd have typed for you for free, you know."]]] }],
+    leave: [
+      [["happy", "Leave her a nice tip. She called me hon."], ["bashful", "I'm so spoiled tonight. Take me home, big spender."]],
+      [["neutral", "I put a sugar packet in my purse. For the scrapbook."], ["happy", "What? It's not stealing if it's romantic."]]],
+    chat: [["happy", "Your tie's in the ketchup. ...No it isn't. Made you look."], ["neutral", "That sign makes everything pink. Even the potatoes."], ["bashful", "This is my favorite kind of fancy. The not fancy kind."], ["wink", "I could eat a whole other hamburger. Don't tell Mother."], ["happy", "Someday I'll learn to carry four plates like that. Think of the time I'd save!"]] },
+
+  drivein: { label: "Drive-in movie", name: "Drive-in", at: "at the drive-in movie", cost: 1.5, love: 6, tier: 1, days: "any", open: [H(19), H(22)], wear: "gingham", feels: { bored: -45, lonely: -45, sore: -20 },
+    see: "the front seat of your convertible with the top down, at a drive-in under the stars (you face the screen and look back at him over your shoulder when you talk): a black and white romance on the big screen, rows of parked cars, the speaker on the door, a big box of popcorn, a plaid blanket",
+    arrive: [
+      [[null, "(The speaker crackles on the car door, and the big screen flickers to life.)"], ["happy", "I got the big popcorn. The BIG one."], ["bashful", "The picture's that way, I know. I just wanted to look at you first."]],
+      [[null, "(Stars above, headlights going out one by one.)"], ["beaming", "It's starting! Shh! ...You weren't talking. I was. Shh, me."], ["happy", "I brought the blanket, so scoot close."]],
+      [[null, "(You find a spot in the third row.)"], ["happy", "It's a love story. I read about it in my magazine."], ["bashful", "I brought two hankies. One's for you. Don't argue."]]],
+    moments: [
+      { label: "Put your arm around her", lines: [
+        [["wink", "Did you just do the yawn and stretch? We're MARRIED."], ["bashful", "...Do it again. I liked it."]],
+        [["bashful", "Mmm. There it is."], ["neutral", "I've been leaning on the door for ten minutes hoping you'd notice I was leaning."]]] },
+      { label: "Share the popcorn", lines: [
+        [[null, "(Your hands bump in the box.)"], ["bashful", "Oh! Excuse me, sir."], ["wink", "I waited till you reached in. I've been planning it since the newsreel."]],
+        [["happy", "Open wide! Ready?"], [null, "(It bounces off your chin.)"], ["surprised", "Hold still! You're a terrible target. Again!"]]] },
+      { label: "Watch the sad part", lines: [
+        [["anxious", "He's not going to go back for her. He's going to get on that train."], ["surprised", "He went back! He went BACK!"], ["beaming", "I'm not crying. It's the salt."]],
+        [["down", "She waited all that time and he didn't even write."], ["bashful", "You wrote. Every week. I've still got every one, you know."]]] },
+      { label: "Steal a kiss", lines: [
+        [["surprised", "Right in the middle of the picture?"], ["kiss", "Mmm."], ["bashful", "...What did I miss? Never mind. I don't care."]],
+        [["bashful", "The people behind us can see."], ["kiss", "Well. Now they've seen."]]] }],
+    leave: [
+      [["happy", "The end! They always kiss at the end."], ["bashful", "So we have to, too. It's the rules of pictures."]],
+      [["sleepy", "Mmf. I wasn't asleep. I was resting my eyes at the screen."], ["happy", "Drive slow, so I can lean on you."]]],
+    chat: [["happy", "She's wearing my hat! Well, mine from the dime store."], ["neutral", "You can see the Big Dipper right over the screen. Two shows for one."], ["bashful", "I haven't followed the story at all. Whose fault is that?"], ["wink", "That car over there hasn't watched one minute. I'm just observing."], ["happy", "If they made a picture about us, who'd play you? I'd make them ask you first."]] },
+
+  drive: { label: "Country drive", name: "Country drive", at: "on a drive in the country", cost: 1.5, love: 7, tier: 1, days: "weekend", open: [H(8), H(18, 30)], wear: "sunday_navy", feels: { bored: -45, lonely: -45, sore: -10 },
+    see: "a dusty country road: your turquoise and white convertible with the top down, green hills, wildflowers, and a little white church with a steeple on the hill",
+    arrive: [
+      [[null, "(You pull over where the road looks out on the hills.)"], ["beaming", "Oh, stop here! No, HERE. Look at it all!"], ["happy", "I can smell clover. I forgot about clover."]],
+      [[null, "(June climbs out and smooths her Sunday dress. It took a mile of holding on to her hair to get here.)"], ["happy", "Is my hair a bird's nest?"], ["bashful", "You're supposed to say no straight away."]],
+      [[null, "(The engine ticks as it cools. A meadowlark starts up.)"], ["neutral", "Listen to that. No icebox humming, no telephone."], ["bashful", "Just you and me and a bird."]]],
+    moments: [
+      { label: "Visit the little church", lines: [
+        [[null, "(It's cool inside, and it smells of old hymnals.)"], ["neutral", "I said a thank you. I won't tell you what for."], ["bashful", "...It was you. I'm no good at secrets."]],
+        [["happy", "It looks just like the one back home. Down to the crooked step."], ["bashful", "I nearly tripped on ours, remember? You caught my elbow. All the way down the aisle I thought, he's got me."]]] },
+      { label: "Pick her wildflowers", lines: [
+        [["beaming", "For me? You climbed a fence!"], ["happy", "You've got a bee on your collar. Don't move. He likes you. So do I."]],
+        [["bashful", "Daisies. The free kind are the best kind."], ["wink", "He loves me, he loves me not, he... I'm not finishing. I like where it stopped."]]] },
+      { label: "Let her try the wheel", lines: [
+        [["surprised", "Me? Drive? The CAR?"], [null, "(It lurches forward about a yard.)"], ["beaming", "I DROVE! Did you see? I drove us all the way to that rock!"]],
+        [["anxious", "Which one's the stopping one?"], ["surprised", "Oh! That one. That one's the stopping one."], ["happy", "I think I'll just honk. I'm very good at the honk."]]] },
+      { label: "Dream about the future", lines: [
+        [["neutral", "When we're old, let's come and sit right here."], ["happy", "You'll have a cane, and I'll have a great big hat."], ["bashful", "And I'll still make you say my hair looks nice."]],
+        [["bashful", "Do you ever think we could have a little garden like that farm? With beans up a string?"], ["happy", "You'd build the string part. I'd do the talking to them."]]] }],
+    leave: [
+      [["neutral", "The shadows are going long. We ought to head back."], ["happy", "Top down, though. My hair's past saving anyhow."]],
+      [["bashful", "I'm going to press one of these flowers in the Bible."], ["happy", "So I can find today again whenever I want it."]]],
+    chat: [["happy", "That cow's been staring at you. I don't blame her."], ["neutral", "It's so green it almost hums."], ["bashful", "You look like a picture star, leaning on that car."], ["happy", "I counted eleven barns and one very rude goose."], ["neutral", "Mother would say put your hat on. Mother isn't here."]] },
+
+  picnic: { label: "Lakeside picnic", name: "Lake picnic", at: "on a picnic by the lake", cost: 3, love: 7, tier: 1, days: "weekend", open: [H(10), H(18, 30)], wear: "gingham", eats: true, feels: { bored: -45, lonely: -45, hungry: -45, sore: -20, tired: -5 },
+    see: "a blue plaid blanket under a willow tree by a lake: a wicker basket, a plate of deviled eggs, a jar of lemonade, a red rowboat and a little dock, pine trees and hills across the water",
+    arrive: [
+      [[null, "(June smooths the blanket, sits back, then smooths it again.)"], ["happy", "I made deviled eggs. And lemonade. And the other thing's a surprise."], ["bashful", "It's pie. I can't keep a surprise. It's pie."]],
+      [[null, "(The willow makes a little green room at the edge of the water.)"], ["beaming", "This is our spot. I've decided. If anyone comes, we'll look very settled."]],
+      [[null, "(The lake is glittering. A fish jumps, somewhere past the dock.)"], ["surprised", "Did you see him? He was showing off!"], ["happy", "Like you at the honeymoon. Except you only caught the one."]]],
+    moments: [
+      { label: "Try a deviled egg", lines: [
+        [["anxious", "Well? It's Mother's recipe, but I put in more mustard. Too much mustard?"], ["beaming", "That's your third! I'm writing to Mother!"]],
+        [["happy", "I hid the best one at the back for you."], ["pouty", "...I hid it from me, really. I nearly ate it in the car."]]] },
+      { label: "Take out the rowboat", lines: [
+        [["anxious", "It's wobbling. Is it supposed to wobble?"], [null, "(She grips both your sleeves, and then, slowly, only one.)"], ["beaming", "We're FLOATING. Look at us! We're like a postcard."]],
+        [["happy", "You row and I'll point. Left! No, the other left."], ["bashful", "I don't mind going in circles. You're still in front of me."]]] },
+      { label: "Feed the ducks", lines: [
+        [["beaming", "That one's Gerald. He's the boss of the others, but he's shy about it."], ["surprised", "Gerald! That was my GOOD crust!"]],
+        [["happy", "One for you, one for you... don't push!"], ["bashful", "I like them. They go about in twos."]]] },
+      { label: "Lie back and find clouds", lines: [
+        [["neutral", "That one's a teapot. That one's a... smaller teapot."], ["bashful", "That one's you. No, honestly. It's got your chin."]],
+        [["neutral", "I could stay right here till supper."], ["bashful", "Your arm's going to sleep, isn't it. You can say. ...But you didn't move it."]]] }],
+    leave: [
+      [["down", "The sun's going off the water."], ["happy", "Help me fold the blanket. You take that end and walk to me. That's my favorite part."]],
+      [["happy", "We've got half a pie, one egg, and an ant. The ant's staying."], ["bashful", "That was a perfect day, darling. I mean every crumb."]]],
+    chat: [["happy", "Take your shoes off! It's not a picnic with shoes on."], ["neutral", "Hear the frogs? They sound like Father clearing his throat."], ["bashful", "The sun's in your hair. I'm not staring."], ["wink", "I dare you to put a toe in. It's freezing. I won't tell you how I know."], ["happy", "An ant got the cake crumb. Good for him. He's got a family."]] },
+
+  dance: { label: "Starlight Ballroom", name: "Dance hall", at: "dancing at the Starlight Ballroom", cost: 4, love: 8, tier: 1, days: "weekend", open: [H(18), H(22)], wear: "sunday_turquoise", feels: { bored: -60, lonely: -50, sore: 12, tired: 8 },
+    see: "the Starlight Ballroom: a big band in white jackets with saxophones and trumpets, a mirror ball throwing lights over the polished floor, midnight blue curtains with gold stars",
+    arrive: [
+      [[null, "(The band strikes up, and the mirror ball scatters light all over June's dress.)"], ["surprised", "Oh my goodness. It's like dancing inside a jewelry box."], ["bashful", "I practiced in the kitchen. With the broom. You're much better looking."]],
+      [[null, "(She checks her gloves, her hem, and then you.)"], ["happy", "Everyone looks so elegant!"], ["anxious", "Do I look alright? I pressed this twice."], ["bashful", "...The way you're looking at me, I'll take that as a yes."]],
+      [[null, "(Trumpets! June is already bouncing on her toes.)"], ["beaming", "It's a swing number! Quick, before the floor fills up!"]]],
+    moments: [
+      { label: "Swing dance", lines: [
+        [["beaming", "Rock step, triple step... I'm doing it! Don't let go!"], ["surprised", "Whoops! Sorry, sir! Sorry, ma'am!"], ["beaming", "I only kicked TWO people!"]],
+        [["happy", "Spin me! Again! AGAIN!"], [null, "(She lands against your chest, laughing, a curl come loose.)"], ["bashful", "The room's still going round. Hold on to me a second."]]] },
+      { label: "Slow dance", lines: [
+        [[null, "(The lights go low. She fits just under your chin.)"], ["bashful", "This is the part I came for."], ["neutral", "I can hear your heart. It's keeping better time than the drummer."]],
+        [["bashful", "At our wedding you counted out loud. One two three, one two three."], ["happy", "You're still doing it. I can feel your lips move. Don't stop."]]] },
+      { label: "Fetch her some punch", lines: [
+        [["happy", "Oh, bless you. I'm pink as a radish."], ["wink", "A man asked me to dance while you were gone. I showed him my ring. Like a policeman!"]],
+        [["happy", "Mmm. It tastes like red."], ["neutral", "Let's sit out just one. I want to watch the ladies' shoes. ...And rest mine."]]] },
+      { label: "Request her song", lines: [
+        [["surprised", "He said it's for the lady in the turquoise dress. That's ME!"], ["bashful", "Everybody's looking. Oh, dance with me quick, so I can hide in your shoulder."]],
+        [["beaming", "This is the one from the kitchen radio! You noticed!"], ["bashful", "You notice everything, and then you act like you didn't."]]] }],
+    leave: [
+      [["sleepy", "They're playing the last waltz. My poor feet."], ["bashful", "Carry my shoes and I'll love you forever. I was going to anyway."]],
+      [["happy", "I'll be humming that all week. You've been warned."], ["bashful", "Thank you for asking me to dance, mister."]]],
+    chat: [["happy", "That trumpet player's cheeks! Like a chipmunk!"], ["neutral", "Watch that old couple. They haven't looked at their feet once."], ["bashful", "I want to be them. In fifty years. With you."], ["wink", "You lead. I'll just steer a little."], ["happy", "There's a star on that curtain that's crooked. I like that one best."]] },
+
+  dinner: { label: "A fancy restaurant", name: "Restaurant", at: "at a fancy restaurant", cost: 10, love: 9, tier: 1, days: "weekend", open: [H(18), H(21, 30)], wear: "sunday_turquoise", eats: true, feels: { bored: -45, lonely: -55, hungry: -70, sore: -20 },
+    see: "a candlelit restaurant with a white tablecloth: steaks and red wine, a single rose in a vase, red velvet curtains, the city lights and a full moon in the window",
+    arrive: [
+      [[null, "(A waiter pulls out June's chair. She nearly curtsies.)"], ["surprised", "There are three forks. What are the other two FOR?"], ["bashful", "I'll just do what you do. Don't do anything silly."]],
+      [[null, "(The candle flickers. June takes off her gloves, one finger at a time, like in the pictures.)"], ["bashful", "I feel like somebody else tonight. Somebody with a fur coat."], ["happy", "Then you smile and I'm just me. It's nice."]],
+      [[null, "(The city glitters in the window behind her.)"], ["neutral", "Look at all those lights. When I first came here they scared me silly."], ["bashful", "Now I think, well, one of those little squares used to be his office, waiting for me."]]],
+    moments: [
+      { label: "Make a toast", lines: [
+        [["bashful", "To us? Just us?"], ["happy", "To the soda fountain, then. And your sticking-out ears."], [null, "(The glasses ring like a tiny bell.)"], ["beaming", "Ooh! Do it again!"]],
+        [["neutral", "My turn. To... to coming home at five thirty."], ["bashful", "It's my favorite time there is."]]] },
+      { label: "Tell her she's beautiful", lines: [
+        [["down", "Oh, stop. It's only the candle."], ["bashful", "...You can say it once more. If you want. I wasn't quite ready."]],
+        [["bashful", "I never know what to do with my face when you say that."], ["happy", "So you're getting all of it. The whole blush. Clear down to my pearls."]]] },
+      { label: "Give her the rose", lines: [
+        [["surprised", "Out of the vase? Can we?"], ["wink", "The waiter saw. He winked. We're criminals."], ["bashful", "I'm keeping it forever."]],
+        [["bashful", "It matches my lipstick."], ["neutral", "Nobody ever gave me roses till you. I used to think they were only for ladies in films."]]] },
+      { label: "Order dessert", lines: [
+        [["anxious", "It's a dollar! For CAKE!"], ["neutral", "...Oh. Oh my. It's worth a dollar."], ["happy", "Quick, taste it, and help me guess what's in it. I'm going to beat them at it."]],
+        [["surprised", "It's on FIRE! They set it on fire!"], ["beaming", "On purpose! Can I do that at home?"], ["pouty", "You said no very fast."]]] }],
+    leave: [
+      [["bashful", "I don't want to blow the candle out. Let's just leave it lit, like we're still here."], ["happy", "Take me home, handsome."]],
+      [["happy", "I folded my napkin into a swan. It looks like a sock."], ["bashful", "I'll remember tonight when I'm ninety. Thank you, darling."]]],
+    chat: [["neutral", "Should I have my little finger out? I've got it out. It's getting tired."], ["happy", "That lady's hat has an entire bird on it."], ["bashful", "You clean up awfully nice."], ["wink", "I put a roll in my purse. For later. Shh."], ["neutral", "I'd rather look at you than the view. And it's a very good view."]] },
+};
+// what she says when he asks her out (at home), by love
+const DATE_YES = {
+  0: [[["surprised", "You want to take me out? Right now? Me?", "gasp"], ["happy", "I'll get my good shoes. Don't change your mind!"]], [["bashful", "It's been a while since we went anywhere."], ["happy", "I'd like that. I'd like that a lot."]]],
+  1: [[["beaming", "A date! A real one!", "hop"], ["happy", "Two minutes. Five. Don't look at the clock."]], [["happy", "Oh, yes please! Let me fix my face and find my purse."]], [["surprised", "Now? Oh! Is my hair alright?"], ["beaming", "Never mind, I'll fix it in the car!"]]],
+  2: [[["beaming", "You and me? I've been hoping you'd ask all day.", "hop"], ["bashful", "I may have already pressed my dress. Just in case."]], [["bashful", "You still ask me like you're scared I'll say no."], ["happy", "Yes. Yes, yes, yes. I'll get my purse."]], [["happy", "Give me two minutes to put my lipstick on."], ["wink", "And one minute for you to mess it up."]]],
+  3: [[["beaming", "I'd go to the hardware store with you and call it a date.", "hop"], ["bashful", "But this is much, much better. Let me get my purse!"]], [["bashful", "My own husband, asking me out. My stomach still does the flip."], ["beaming", "Yes! Always yes."]], [["happy", "Wait for me by the door, like you used to. Hands behind your back."], ["bashful", "And look surprised at how nice I look."]]],
+};
+// back home, by love. {place} = where they were
+const DATE_HOME = {
+  0: [[["happy", "I had a lovely time. I really did."], ["bashful", "I'd forgotten how nice it is, just us two."]], [["neutral", "Home again."], ["bashful", "Would you... ask me again sometime?"]]],
+  1: [[["beaming", "That was so much fun!"], ["bashful", "You're supposed to walk me to the door. Well, we're through it. So..."], ["kiss", "Goodnight kiss. It counts at any hour."]], [["happy", "My cheeks hurt from smiling. I'm not complaining."]], [["happy", "I'm telling Mother all about it in my next letter."], ["wink", "Most of it."]]],
+  2: [[["bashful", "I kept thinking on the way home, that's my husband. That one there."], ["kiss", "Mwah. Thank you, sweetheart."]], [["happy", "Can we keep courting? Even though you've already got me?"], ["bashful", "I like being asked."]], [["beaming", "I still feel all sparkly."], ["bashful", "Don't let me talk about it all week. ...Alright, let me."]]],
+  3: [[["bashful", "You know what my favorite part was? Coming home with you after."], ["kiss", "Mwah. That's for the date. The next one's just because."]], [["happy", "I think I fell in love with you again somewhere around the middle."], ["bashful", "It keeps happening. I should see a doctor."]], [["beaming", "Best date I've ever had. I say it every time, and it's true every time."], ["kiss", "I love you, you wonderful man."]]],
+};
+const DATE_AGAIN = [[["happy", "Again? You've taken me out once today already!"], ["bashful", "Let me have one to dream about first. Ask me tomorrow."]], [["bashful", "Two dates in one day? I'd faint."], ["happy", "Tomorrow, darling. I want to enjoy this one a bit longer."]]];
+ACTIONS.push({ id: "date", b: "act", label: "Take her on a date", tier: 0, love: 0, menu: "dates", when: c => c.awake && !c.inBed });
+CONTEXT_RULES.push({ re: /taken me on none|owe me a dozen dates/i, ok: c => !(c.seen && c.seen.dated) });
+// lines with no face are narration: no name over the box
+const dateNarr = l => { if (Array.isArray(l[0])) l.forEach(dateNarr); else if (l[0] === null) { l[2] = l[2] || ""; l[3] = ""; } };
+Object.values(DATES).forEach(d => { d.arrive.forEach(dateNarr); d.leave.forEach(dateNarr); d.moments.forEach(m => m.lines.forEach(dateNarr)); });

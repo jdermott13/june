@@ -1,0 +1,26 @@
+exec(open('t3.py').read().split('async def tap')[0])
+async def main():
+    async with async_playwright() as p:
+        b = await p.chromium.launch(executable_path="/usr/bin/google-chrome")
+        pg = await b.new_page(viewport={"width": 390, "height": 844}, device_scale_factor=2)
+        errs = []; pg.on("pageerror", lambda e: errs.append(str(e)))
+        await pg.add_init_script(FAKE)
+        await pg.goto("http://localhost:8766/index.html"); await pg.wait_for_timeout(1500)
+        await pg.fill("#nameFirst", "Tom"); await pg.click("#nameSave")
+        for i in range(6): await pg.locator("#screen").click(position={"x": 180, "y": 560}); await pg.wait_for_timeout(150)
+        # Monday 2 PM
+        await pg.evaluate("""(() => { const j=__june; let add=0; for(;;add+=10){ const d=new Date(Date.now()+j.S.shift*3600e3+j.S.debugOffset+add*60e3); if(d.getDay()===1 && d.getHours()===14) break; } j.S.debugOffset += add*60e3; })()""")
+        await pg.wait_for_timeout(2500)
+        for act in ["nap", "mirror", "dance", "letter", "liedown"]:
+            await pg.evaluate(f"""(() => {{ const B=__june.brain(), a=__june.S; B.pos=null; const now=Date.now()+a.debugOffset; B.cur={{act:'{act}',view:null,spot:null,from:now,until:now+40*60e3,by:'test'}}; }})()""")
+            await pg.evaluate(f"""(() => {{ const B=__june.brain(); const A={{nap:['bedroom_bed','sleep'],mirror:['bedroom_dresser','model'],dance:['living_radio','stand'],letter:['dining','sit'],liedown:['bedroom_bed','bed']}}['{act}']; B.cur.view=A[0]; B.cur.spot=A[1]; __june.goTo(A[0]); }})()""")
+            await pg.wait_for_timeout(3500)
+            for i in range(4): await pg.locator("#screen").click(position={"x": 180, "y": 560}); await pg.wait_for_timeout(100)
+            await pg.evaluate("(() => { const B=__june.brain(); B.thoughts.push({t:0,j:'',text:'x',kind:'think'}); })()")
+            await pg.evaluate("""__june.think('quiet')"""); await pg.wait_for_timeout(1200)
+            await pg.screenshot(path=f"{OUT}/p2_act_{act}.png")
+            print(act, await pg.evaluate("JSON.stringify([__june.plan().act, __june.plan().awake, __june.vis && __june.vis.mode, __june.bubble && __june.bubble.text])"))
+        print("ERRORS", errs)
+        await b.close()
+asyncio.run(main())
+srv.terminate()

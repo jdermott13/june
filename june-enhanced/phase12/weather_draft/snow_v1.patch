@@ -1,0 +1,174 @@
+Only in game/assets: weather.json
+diff -ru '--exclude=*.png' /mnt/project-files/june-enhanced/game/game.js game/game.js
+--- /mnt/project-files/june-enhanced/game/game.js	2026-12-22 20:08:44.692161000 +0000
++++ game/game.js	2026-12-22 20:56:08.478859158 +0000
+@@ -142,6 +142,7 @@
+   shopBoot();
+   fontImg = await img("assets/font.png");
+   img("assets/light_masks.png").then(i => { if (window.JuneLight) JuneLight.setMasks(i, man.order); return img("assets/light_masks_shop.png"); }).then(i => { if (window.JuneLight) JuneLight.setShopMasks(i, man.shop.rooms); }).catch(() => {});      // lighting (21 Dec): without it the rooms draw as before
++  if (window.JuneWeather) img("assets/sheet_weather.png").then(async i => JuneWeather.load(i, await (await fetch("assets/weather.json")).json())).catch(() => {});      // weather (22 Dec): without it the yard stays as painted
+   const now = Date.now();
+   S = load(now) || newSave(now); shopApply();
+   arrive(clock());
+@@ -172,7 +173,7 @@
+ }
+ 
+ // ---------------------------------------------------------------- drawing helpers
+-function blit(r, x, y) { ctx.drawImage(sheets[r[0]], r[1], r[2], r[3], r[4], x, y, r[3], r[4]); }
++function blit(r, x, y) { ctx.drawImage(r.wx || sheets[r[0]], r[1], r[2], r[3], r[4], x, y, r[3], r[4]); }
+ function fontFor(color) {
+   if (!fontCache[color]) {
+     const c = document.createElement("canvas"); c.width = fontImg.width; c.height = fontImg.height;
+@@ -994,6 +995,7 @@
+ const WASH_HANDS = { wash_clip: [[4, 32], [3, 28], [2, 24], [2, 19], [1, 14], [1, 9], [0, 6], [0, 2], [0, 1], [0, 0]], wash_unpin: [[0, 0], [0, 2], [0, 4], [1, 6], [1, 11], [2, 17], [2, 24], [3, 29], [4, 34]] };
+ const WASH_FROM = { wash_clip: 6, wash_unpin: 32 }, WASH_PEGGED = { wash_clip: [22, 32], wash_unpin: [18, 28] };
+ function drawWash(now, basketOnly, d) {
++  if (!wash && washTakenIn(now)) return;          // rain, snow or a white yard: she has brought it all in
+   const R = man.rooms.backyard, w = wash || { n: 3, heap: 0 };
+   const b = R.basket[Math.max(0, Math.min(3, w.heap))];
+   if (basketOnly) { roomBlit(b.slice(0, 5), b[5], b[6]); return; }
+@@ -2210,10 +2212,10 @@
+   let d = juneDraw(now); if (showerRoom() && showerBusy()) d = null;          // in the shower: never drawn
+   const LT = lightNow(now);
+   if (LT) {
+-    const art = (r, x, y) => JuneLight.piece(S.view, LT.L, LT.lamp, sheets[r[0]], r, x, y, r === room.bg);
++    const art = (r, x, y) => JuneLight.piece(S.view, LT.L, LT.lamp, r.wx || sheets[r[0]], r, x, y, r === room.bg || !!r.room);
+     roomPiece = (r, x, y) => ctx.drawImage(art(r, x, y), x, y); roomPiece.art = art;
+   }
+-  roomBlit(room.bg, 0, 0);
++  roomBlit(wxRoom(now) || room.bg, 0, 0); wxBack(now, LT);
+   if (d && d.rock && d.stage) drawRocker(d.rock);
+   const yard = S.view === "backyard" && room.wash, sewing = S.view === "study" && room.machine, near = d && d.feet >= 200;
+   if (yard) { drawWash(now, false, d); if (!d || near) drawWash(now, true); }
+@@ -2257,7 +2259,7 @@
+     shopDraw(now, LT, d, true);
+     if (!rummyOn()) hits.push({ x: d.tx + s.o[0], y: d.ty + s.o[1], w: s.r[3], h: s.r[4], fn: () => { if (!menu) openMenu("talk"); } });
+   }
+-  showerFront(now, LT);
++  showerFront(now, LT); wxFront(now, LT);
+   // little effects: hearts, music notes, sparkles, "!", "...", zzz
+   parts = parts.filter(h => now - h.t0 < h.life);
+   for (const h of parts) {
+@@ -2300,7 +2302,7 @@
+ function drawRocker(o) {
+   const { bare, chair, cut } = o.r, [s, sx, sy, w, h, x, y] = chair, n = cut - y, k = o.k;
+   if (!k) return;
+-  roomBlit(bare.slice(0, 5), bare[5], bare[6]);
++  roomBlit(wxBare(bare) || bare.slice(0, 5), bare[5], bare[6]);
+   roomBlit([s, sx, sy, w, n - k], x, y + k);
+   roomBlit([s, sx, sy + n, w, h - n], x, y + n);
+ }
+@@ -2375,7 +2377,7 @@
+ }
+ function lightNow(now) {
+   if (!window.JuneLight || !JuneLight.on || !JuneLight.VIEWS[S.view]) return null;
+-  const { d } = juneInfo(now), L = JuneLight.dayLight(d.getHours() * 60 + d.getMinutes());
++  const { d } = juneInfo(now), L = wxLight(JuneLight.dayLight(d.getHours() * 60 + d.getMinutes()), now);
+   const want = lampsOn(S.view, L, now) ? 1 : 0, t = performance.now();
+   if (lampLv.view !== S.view) { lampLv.view = S.view; lampLv.k = want; }
+   else { const st = Math.min(1, (t - lampLv.t) / LAMP_MS); lampLv.k += Math.max(-st, Math.min(st, want - lampLv.k)); }
+@@ -4315,6 +4317,33 @@
+   A.loops(L);
+ }
+ 
++// ---------------------------------------------------------------- June (Enhanced): weather and seasons (22 Dec)
++// weather.js works out the weather from June's date and draws it; these are the game's hooks.
++function weather(now) {
++  const X = window.JuneWeather; if (!X) return null;
++  X.force.kind = (S && S.dev && S.dev.wx) || null; X.force.season = (S && S.dev && S.dev.season) || null;
++  return X.at(juneDate(now));
++}
++const wxLight = (L, now) => window.JuneWeather && JuneWeather.on ? JuneWeather.light(L, weather(now)) : L;
++let wxLook = null;
++function wxRoom(now) {          // the yard or porch in this season, as a room piece (null = as it was painted)
++  if (!window.JuneWeather || !JuneWeather.on) return null;
++  const k = wxLook = JuneWeather.look(S.view, weather(now)); if (window.JuneLight) JuneLight.setLook(S.view, k ? k.mask : null);
++  return k ? wxPiece(k.bg, true) : null;
++}
++function wxPiece(p, isRoom) { if (!p.r.wx) { p.r.wx = p.c; p.r.room = isRoom; } return p.r; }
++const wxBare = b => wxLook && S.view === "porch" ? wxPiece(wxLook.bare(b[5], b[6]), false) : null;
++// wash weather: nothing falling, no snow lying. What hangs on the line is settled when he looks at the yard, so it never vanishes
++const washDay = now => { const w = weather(now); return !w || (!w.wet && w.ground < 0.1); };
++const washIn = { v: null, t: 0, in: false };
++function washTakenIn(now) {
++  const away = performance.now() - washIn.t > 1500 || washIn.v !== S.view; washIn.t = performance.now(); washIn.v = S.view;
++  if (away) washIn.in = !washDay(now);
++  return washIn.in;
++}
++function wxBack(now, LT) { if (window.JuneWeather && JuneWeather.on) JuneWeather.back(ctx, S.view, weather(now), LT && LT.L, now); }
++function wxFront(now, LT) { if (window.JuneWeather && JuneWeather.on) JuneWeather.front(ctx, S.view, weather(now), LT && LT.L, now, juneInfo(now).min); }
++
+ // ---------------------------------------------------------------- June (Enhanced): her shower (22 Dec)
+ // A cozy little moment, never a scene. She shoos you out of the bathroom and the door swings shut across the screen (you're in
+ // the bedroom). Go back and she's behind the closed curtain, humming in the steam; too early, and the door stays shut. When
+diff -ru '--exclude=*.png' /mnt/project-files/june-enhanced/game/index.html game/index.html
+--- /mnt/project-files/june-enhanced/game/index.html	2026-12-22 14:23:23.865253000 +0000
++++ game/index.html	2026-12-22 20:55:43.680181842 +0000
+@@ -211,6 +211,7 @@
+ <script src="shop.js"></script>
+ <script src="dates.js"></script>
+ <script src="light.js"></script>
++<script src="weather.js"></script>
+ <script src="songs.js"></script>
+ <script src="audio.js"></script>
+ <script src="game.js"></script>
+diff -ru '--exclude=*.png' /mnt/project-files/june-enhanced/game/light.js game/light.js
+--- /mnt/project-files/june-enhanced/game/light.js	2026-12-22 15:26:17.019482000 +0000
++++ game/light.js	2026-12-22 20:55:43.675306465 +0000
+@@ -88,6 +88,9 @@
+   return 1;
+ }
+ 
++const over = {}; let clouds = null;     // weather (22 Dec): a view's surfaces in another season, and the cloud banks of a grey sky
++const maskOf = v => over[v] || (masks && masks[v]);
++const GREY = [[224, 229, 236], [206, 213, 223], [190, 199, 211], [174, 184, 198]];
+ let masks = null;               // Uint8 per view, or null until loaded (then the rooms draw as before)
+ const src = new Map(), out = new Map();
+ function setMasks(img, order) {
+@@ -129,7 +132,7 @@
+ // the light on every pixel of a view: { r,g,b } floats, in soft steps (pixel art, no smooth gradients)
+ const STEPS = 11;
+ function relight(view, L, lamp, sheet, r, ox, oy, isRoom) {
+-  const V = VIEWS[view], id = masks[view], S = pixels(sheet, r), w = r[3], h = r[4], D = new ImageData(w, h), a = S.data, o = D.data;
++  const V = VIEWS[view], id = maskOf(view), S = pixels(sheet, r), w = r[3], h = r[4], D = new ImageData(w, h), a = S.data, o = D.data;
+   const spill = V.win && !V.out ? [(V.win[0] + V.win[1]) / 2, (V.win[2] + V.win[3]) / 2] : null;
+   const ms = L.moon * .22 * (1 - .75 * lamp), patch = L.sun + ms, pc = [[1, .55], [.76, .85], [.46, 1.35]].map(([s, m]) => patch ? (L.sun * s + ms * m) / patch : 0);
+   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+@@ -142,6 +145,7 @@
+       const f = (Y - V.win[2]) / (V.win[3] - V.win[2] + 1), base = [R, G, B], f2 = Math.max(0, Math.min(.999, f + (BAYER[Y & 3][X & 3] / 16 - .5) * .12));
+       const p = skyAt(L.sky[0], f2, base), q = skyAt(L.sky[1], f2, base);
+       let c = p.map((v, i) => mix(v, q[i], L.sky[2]));
++      if (L.cover > 0 && clouds) { const g = GREY[Math.min(3, clouds[Y * W + X])], n = 1 - L.stars0; c = c.map((v, i) => mix(v, g[i] * (Math.min(1, L.amb[i]) * mix(.62, 1, n)), L.cover)); }      // a grey sky (weather.js)
+       if (L.stars > 0) {
+         const glow = to => { c = c.map((v, i) => mix(v, to[i], L.stars)); };
+         const s = ((Math.imul(X * 374761 + Y * 668265, 1274126177) >>> 0) >>> 9) % 97;       // a scatter, never in rows
+@@ -171,7 +175,7 @@
+   const c = document.createElement("canvas"); c.width = w; c.height = h; c.getContext("2d").putImageData(D, 0, 0);
+   return c;
+ }
+-const lkey = (L, lamp) => [Math.round(L.amb[0] * 200), Math.round(L.amb[1] * 200), Math.round(L.amb[2] * 200), Math.round(L.sun * 100), Math.round(L.lean * 2), L.sky[0] === L.sky[1] ? L.sky[0] : L.sky[0] + L.sky[1] + Math.round(L.sky[2] * 40), Math.round(L.moon * 60), Math.round(L.stars * 60), Math.round(lamp * 12)].join(",");
++const lkey = (L, lamp) => [Math.round(L.amb[0] * 200), Math.round(L.amb[1] * 200), Math.round(L.amb[2] * 200), Math.round(L.sun * 100), Math.round(L.lean * 2), L.sky[0] === L.sky[1] ? L.sky[0] : L.sky[0] + L.sky[1] + Math.round(L.sky[2] * 40), Math.round(L.moon * 60), Math.round(L.stars * 60), Math.round((L.cover || 0) * 20), Math.round((L.stars0 || 0) * 20), Math.round(lamp * 12)].join(",");
+ // a room piece (background, the table in front of her, her bed cover, a gift) in this light, ready to draw
+ function piece(view, L, lamp, sheet, r, ox, oy, isRoom) {
+   lamp = Math.round(lamp * 12) / 12;
+@@ -224,5 +228,5 @@
+   if (e) { g.globalCompositeOperation = "source-atop"; g.globalAlpha = e.a; g.drawImage(b.canvas, 0, 0); g.globalAlpha = 1; }
+   ctx.drawImage(g.canvas, 0, 0);
+ }
+-root.JuneLight = { VIEWS, LIGHT_DAY, dayLight, setMasks, setShopMasks, setLayout, piece, onHer, edge, drawHer, get on() { return !!masks; } };
++root.JuneLight = { VIEWS, LIGHT_DAY, dayLight, setMasks, setShopMasks, mask: maskOf, setClouds: t => { clouds = t; out.clear(); }, setLook: (v, m) => { over[v] = m; }, setLayout, piece, onHer, edge, drawHer, get on() { return !!masks; } };
+ })(typeof window !== "undefined" ? window : globalThis);
+diff -ru '--exclude=*.png' /mnt/project-files/june-enhanced/game/sw.js game/sw.js
+--- /mnt/project-files/june-enhanced/game/sw.js	2026-12-22 20:08:44.877784000 +0000
++++ game/sw.js	2026-12-22 20:55:43.680325395 +0000
+@@ -1,7 +1,7 @@
+ // offline cache: the whole game is a handful of files
+ const C = "june-enh-dates11";
+-const FILES = ["./", "index.html", "data.js", "shop.js", "dates.js", "game.js", "light.js", "songs.js", "audio.js", "body.js", "clothes.js", "lingerie.js", "motion.js", "moves.js", "looks.js", "compose.js", "props.js", "stage.js", "bodylab.js", "manifest.webmanifest", "icon-180.png",
+-  "assets/manifest.json", "assets/sheet0.png", "assets/sheet1.png", "assets/sheet2.png", "assets/sheet3.png", "assets/sheet4.png", "assets/sheet5.png", "assets/sheet6.png", "assets/sheet7.png", "assets/sheet_rummy.png", "assets/sheet_tease.png", "assets/sheet_counter.png", "assets/sheet_v4_0.png", "assets/sheet_v4_1.png", "assets/sheet_v4_2.png", "assets/sheet_v4_3.png", "assets/sheet_v4_4.png", "assets/sheet_v4_5.png", "assets/sheet_v4_6.png", "assets/sheet_v4_7.png", "assets/sheet_v4_8.png", "assets/sheet_v4_9.png", "assets/font.png", "assets/date_walk.png", "assets/date_icecream.png", "assets/date_diner.png", "assets/date_drivein.png", "assets/date_drive.png", "assets/date_dance.png", "assets/date_picnic.png", "assets/date_dinner.png", "assets/dates.json", "assets/light_masks.png", "assets/light_masks_shop.png", "assets/sheet_house.png", "assets/sheet_shop.png"];
++const FILES = ["./", "index.html", "data.js", "shop.js", "dates.js", "game.js", "light.js", "weather.js", "songs.js", "audio.js", "body.js", "clothes.js", "lingerie.js", "motion.js", "moves.js", "looks.js", "compose.js", "props.js", "stage.js", "bodylab.js", "manifest.webmanifest", "icon-180.png",
++  "assets/manifest.json", "assets/sheet0.png", "assets/sheet1.png", "assets/sheet2.png", "assets/sheet3.png", "assets/sheet4.png", "assets/sheet5.png", "assets/sheet6.png", "assets/sheet7.png", "assets/sheet_rummy.png", "assets/sheet_tease.png", "assets/sheet_counter.png", "assets/sheet_v4_0.png", "assets/sheet_v4_1.png", "assets/sheet_v4_2.png", "assets/sheet_v4_3.png", "assets/sheet_v4_4.png", "assets/sheet_v4_5.png", "assets/sheet_v4_6.png", "assets/sheet_v4_7.png", "assets/sheet_v4_8.png", "assets/sheet_v4_9.png", "assets/font.png", "assets/date_walk.png", "assets/date_icecream.png", "assets/date_diner.png", "assets/date_drivein.png", "assets/date_drive.png", "assets/date_dance.png", "assets/date_picnic.png", "assets/date_dinner.png", "assets/dates.json", "assets/light_masks.png", "assets/light_masks_shop.png", "assets/sheet_house.png", "assets/sheet_shop.png", "assets/sheet_weather.png", "assets/weather.json"];
+ self.addEventListener("install", e => e.waitUntil(caches.open(C).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
+ self.addEventListener("activate", e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== C).map(k => caches.delete(k)))).then(() => self.clients.claim())));
+ self.addEventListener("fetch", e => e.respondWith(fetch(e.request).then(r => { const copy = r.clone(); caches.open(C).then(c => c.put(e.request, copy)); return r; }).catch(() => caches.match(e.request))));
+Only in game: weather.js

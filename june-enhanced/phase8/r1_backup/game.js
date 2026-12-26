@@ -1,0 +1,2816 @@
+// June: Milestone 1 engine. One 180 x 320 canvas, scaled crisply to the phone.
+"use strict";
+{
+const W = 180, HGT = 320, BOT = 235, BOX = 236;
+const INK = "#46322c", CREAM = "#f8f0dc", PINK = "#d6486e";
+const BTN = [["talk", "Talk", "#f0b0b8"], ["touch", "Touch", "#f7c8a0"], ["give", "Give", "#fae296"], ["act", "Interact", "#a8d6c4"]];
+const SAVE_KEY = "june-enh.save.v1";      // June (Enhanced): its own save, apart from the main game
+const MIN = 60e3, HOUR = 3600e3;
+
+const cv = document.getElementById("screen");
+const ctx = cv.getContext("2d");
+ctx.imageSmoothingEnabled = false;
+
+let man, sheets = [], fontImg, fontCache = {};
+let S;                       // the save
+let vis = null;              // June as drawn in the current view
+let dlg = { queue: [], cur: null, shown: 0, face: null, faceUntil: 0 };
+let menu = null, hits = [], toast = null, fade = null, parts = [], fx = {};
+let poseOverride = null, turnedUntil = 0, blinkAt = 0, blinkUntil = 0;
+let lastFrame = 0, lastSave = 0;
+
+// ---------------------------------------------------------------- save
+function newSave(now) {
+  return { v: 1, money: START.money, love: START.love, lastPay: now, lastSeen: now, shift: 9,
+    view: "living_couch", outfitReq: null, called: null, awakeUntil: 0, fadeBed: null,
+    uses: {}, firsts: {}, seen: {}, lines: {}, tier: 0, intro: false, mood: null, greeted: "", gifts: {}, debugOffset: 0,
+    dayKey: "", dayGain: 0, dev: { pace: "real", overlay: false, unlimited: false }, fades: [],
+    seed: Math.floor(Math.random() * 1e9), today: null };
+}
+function load(now) {
+  try { const s = JSON.parse(localStorage.getItem(SAVE_KEY)); if (s && s.v === 1) { const o = Object.assign(newSave(now), s);
+    if (s.seed === undefined) { o.seed = Math.floor(Math.random() * 1e9); o.lines = {}; }      // v4: old saves get their own shuffle too
+    o.dev = Object.assign({ pace: "real", overlay: false }, s.dev); return o; } } catch (e) {}
+  return null;
+}
+function save() {
+  S.lastSeen = clock();
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch (e) {}
+}
+const clock = () => Date.now() + (S ? S.debugOffset : 0);
+
+// ---------------------------------------------------------------- June's time
+function juneDate(now) { return new Date(now + S.shift * HOUR); }
+function juneInfo(now) {
+  const d = juneDate(now);
+  return { d, dow: d.getDay(), min: d.getHours() * 60 + d.getMinutes(), dom: d.getDate() };
+}
+function fmtTime(d) {
+  const h = d.getHours(), m = d.getMinutes();
+  return `${"Sun Mon Tue Wed Thu Fri Sat".split(" ")[d.getDay()]} ${(h % 12) || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+}
+function scheduleFor(dow) { return dow === 6 ? SATURDAY : dow === 0 ? SUNDAY : WEEKDAY; }
+function nextBlock(now) {                // epoch ms of the next outfit change in June's day
+  const { min } = juneInfo(now);
+  const next = OUTFIT_BLOCKS.find(b => b > min);
+  const add = next !== undefined ? next - min : 24 * 60 - min + OUTFIT_BLOCKS[0];
+  return now + add * MIN;
+}
+
+// where June is and what she's doing right now
+function plan(now) {
+  const { dow, min, dom } = juneInfo(now);
+  let act = scheduleFor(dow).find(r => min >= r[0] && min < r[1])[2];
+  const bs = brainSlot(now, act);           // phase 2: her own choice (or a place you asked her to go) in her free time
+  if (bs) act = bs.act;
+  let a = ACTIVITIES[act];
+  if (bs && bs.doing) a = Object.assign({}, a, { doing: bs.doing });
+  let view = bs ? bs.view : a.view, spot = bs ? bs.spot : a.spot, awake = a.awake !== false;
+  let outfit = scheduledOutfit(dow, min, dom);
+  if (S.outfitReq && now < S.outfitReq.until) outfit = S.outfitReq.oid;
+  if (!awake && now < S.awakeUntil) { awake = true; spot = "bed"; }
+  if (S.fadeBed && now < S.fadeBed.until) { act = "bedtime"; a = ACTIVITIES.bedtime; view = "bedroom_bed"; spot = "bed"; awake = true; }
+  else if (S.called && now < S.called.until && awake) {
+    act = "called"; a = { doing: "with you", face: "happy" }; view = S.called.view; spot = "stand";
+  }
+  if (S.rummy && now < S.rummy.until && awake && !(S.fadeBed && now < S.fadeBed.until)) {        // strip rummy on the couch
+    act = "rummy"; a = ACTIVITIES.rummy; view = a.view; spot = a.spot; outfit = S.rummy.outfit;
+  }
+  const sp = spotOf(view, spot);
+  if (sp.mattress !== undefined && (!OUTFITS[outfit].night || OUTFITS[outfit].lg)) outfit = scheduledOutfit(dow, H(23), dom);
+  return { act, a, view, spot, awake, outfit, min, busy: !!a.busy && act !== "called" };
+}
+function spotOf(view, name) {
+  const s = man.rooms[view].spots[name];
+  if (s) return s;
+  return { view: "front", pose: "stand_B", x: 90, feet: 226 };       // every view has a place to stand near you
+}
+
+// ---------------------------------------------------------------- love and money
+function stageOf(love) { let s = STAGES[0]; for (const t of STAGES) if (love >= t.min) s = t; return s; }
+function payUp(now) {
+  if (now > S.lastPay) { S.money += (now - S.lastPay) / HOUR * PAY_PER_HOUR; S.lastPay = now; }
+}
+// love pacing: the first few points each day come easily, after that slowly (LOVE_* in data.js)
+function paced(g, now) {
+  if (g <= 0) return g;
+  const { d } = juneInfo(now), key = d.toDateString();
+  if (S.dayKey !== key) { S.dayKey = key; S.dayGain = 0; }
+  const fast = S.dev && S.dev.pace === "fast";
+  let e = g * LOVE_RATE * (1 - S.love / 250) * (fast ? 5 : 1);
+  if (!fast && S.dayGain >= LOVE_DAILY_EASY) e *= LOVE_AFTER_EASY;
+  S.dayGain += e;
+  return e;
+}
+function addLove(g) {
+  const before = stageOf(S.love);
+  S.love = Math.max(0, Math.min(100, S.love + g));
+  const after = stageOf(S.love);
+  if (after.tier > S.tier) {
+    S.tier = after.tier;
+    showToast(`June is ${after.name.toLowerCase()}! New things to try.`, 4000);
+  } else if (after !== before && after.min > before.min) showToast(`June feels ${after.name.toLowerCase()}.`, 3000);
+}
+function money(x) { return "$" + x.toFixed(2); }
+
+// ---------------------------------------------------------------- assets
+async function boot() {
+  // a slow or dropped connection retries each file a few times before giving up
+  const retry = async (f, n = 4) => { for (let k = 0; ; k++) { try { return await f(k); } catch (e) { if (k >= n - 1) throw e; await new Promise(r => setTimeout(r, 600 * (k + 1))); } } };
+  const bust = (src, k) => k ? src + (src.includes("?") ? "&" : "?") + "r=" + Date.now() : src;
+  man = await retry(async k => { const r = await fetch(bust("assets/manifest.json", k)); if (!r.ok) throw new Error("manifest " + r.status); return r.json(); });
+  const img = src => retry(k => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error("couldn't fetch " + src)); i.src = bust(src, k); }));
+  sheets = await Promise.all(man.sheets.map(n => img("assets/" + n)));
+  fontImg = await img("assets/font.png");
+  const now = Date.now();
+  S = load(now) || newSave(now);
+  arrive(clock());
+  resize(); addEventListener("resize", resize);
+  cv.addEventListener("pointerdown", onTap);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) save(); else arrive(clock()); });
+  setupSettings(); setupDev(); setupChat(); setupMind(); setupPersona();
+  setTimeout(() => { if (!sampleChecked && !sampleFn) sampleChecked = true; }, 25000);
+  document.getElementById("loading").remove();
+  requestAnimationFrame(frame);
+}
+
+// on opening the game: pay, neglect, reunion
+function arrive(now) {
+  const away = now - S.lastSeen;
+  const earned = (now - S.lastPay) / HOUR * PAY_PER_HOUR;
+  payUp(now);
+  if (away > 12 * HOUR) addLove(-Math.min(30, (away - 12 * HOUR) / (2 * HOUR)));
+  if (away > 72 * HOUR) S.mood = { kind: "anxious", left: 4 };
+  else if (away > 24 * HOUR) S.mood = { kind: "pouty", left: 3 };
+  if (S.intro && earned >= 0.5 && away > 30 * MIN) showToast(`You earned ${money(earned)} while away.`, 3500);
+  if (away > 30 * MIN) { const B = brain(); needsCatchUp(S.lastSeen, now); if (!B.off) B.awayFrom = B.awayFrom || S.lastSeen; }   // phase 2: her day while you were gone
+  S.lastSeen = now;
+  if (!S.intro) { INTRO.forEach(t => say(null, t, "")); S.intro = true; }   // the story first, then her hello
+  vis = null; snapJune(now);
+  save();
+}
+
+// ---------------------------------------------------------------- drawing helpers
+function blit(r, x, y) { ctx.drawImage(sheets[r[0]], r[1], r[2], r[3], r[4], x, y, r[3], r[4]); }
+function fontFor(color) {
+  if (!fontCache[color]) {
+    const c = document.createElement("canvas"); c.width = fontImg.width; c.height = fontImg.height;
+    const g = c.getContext("2d"); g.drawImage(fontImg, 0, 0);
+    g.globalCompositeOperation = "source-in"; g.fillStyle = color; g.fillRect(0, 0, c.width, c.height);
+    fontCache[color] = c;
+  }
+  return fontCache[color];
+}
+const ADV = 6;
+function textW(s) { return s.length * ADV; }
+function text(s, x, y, color = INK) {
+  const f = fontFor(color), cell = man.font.cell;
+  for (const ch of s) {
+    const g = man.font.glyphs[ch] || man.font.glyphs["?"];
+    if (ch !== " ") ctx.drawImage(f, g[0] * cell + 2, 0, 6, cell, x, y - man.font.top, 6, cell);
+    x += ADV;
+  }
+}
+function wrap(s, w) {
+  const out = []; let line = "";
+  for (const word of s.split(" ")) {
+    const t = line ? line + " " + word : word;
+    if (textW(t) > w && line) { out.push(line); line = word; } else line = t;
+  }
+  if (line) out.push(line);
+  return out;
+}
+function rect(x, y, w, h, c) { ctx.fillStyle = c; ctx.fillRect(x, y, w, h); }
+function box(x, y, w, h, fill, line = INK) {
+  rect(x + 1, y, w - 2, h, line); rect(x, y + 1, w, h - 2, line);
+  rect(x + 1, y + 1, w - 2, h - 2, fill);
+}
+const HEART = ["01100110", "11111111", "11111111", "01111110", "00111100", "00011000"];
+const NOTE = ["0011", "0011", "0010", "0010", "1110", "1110"];
+function note(x, y, c) { for (let r = 0; r < 6; r++) for (let q = 0; q < 4; q++) if (NOTE[r][q] === "1") rect(x + q, y + r, 1, 1, c); }
+function spark(x, y, c) { rect(x, y - 1, 1, 3, c); rect(x - 1, y, 3, 1, c); }
+function heart(x, y, c, half = false) {
+  for (let r = 0; r < HEART.length; r++) for (let q = 0; q < 8; q++)
+    if (HEART[r][q] === "1") rect(x + q, y + r, 1, 1, half && q >= 4 ? "#e8d6c8" : c);
+}
+
+// ---------------------------------------------------------------- June on screen
+function spriteKey(outfit, dir, pose) { return `${outfit}|${dir}|${pose}`; }
+function snapJune(now) {
+  const p = plan(now);
+  if (now < (S.awayUntil || 0)) { vis = null; return; }      // v4: she stepped out (freshening up); she walks back in later
+  vis = p.view === S.view ? { view: p.view, spot: p.spot, outfit: p.outfit, act: p.act, mode: "idle" } : null;
+  if (vis) greet(p);
+}
+function greet(p) {
+  const key = p.act + "|" + juneInfo(clock()).dom;
+  if (S.greeted === key || dlg.cur || dlg.queue.length) return;
+  if (S.brain && S.brain.awayFrom && !S.brain.off && (sampleFn || !sampleChecked)) return;     // phase 2: her catch-up decides what she says first
+  S.greeted = key;
+  if (S.brain && S.brain.greetLine && p.awake) {          // phase 2: what she decided to say while you were away
+    const g = S.brain.greetLine; S.brain.greetLine = null;
+    say(S.mood ? S.mood.kind : "beaming", g, "June", "hop"); chatLog("j", g); return;
+  }
+  if (S.mood && p.awake) { sayAll(steps(pickFrom("reunion_" + S.mood.kind, REUNION[S.mood.kind], ctxFor(clock())))); return; }
+  if (tryInitiate(p)) return;
+  const g = p.awake && GREET[p.act];
+  if (g) sayAll(steps(pickFrom("greet_" + p.act, g, ctxFor(clock()))));
+}
+// she makes the first move (Head over heels): now and then, when you come to her, she asks first.
+// "Let her lead you away" then shows in Interact for INITIATE.minutes.
+function tryInitiate(p) {
+  const now = clock();
+  if (!p.awake || p.busy || stageOf(S.love).tier < 3 || ["asleep", "sunday", "breakfast"].includes(p.act)) return false;
+  if (S.lastInvite && now - S.lastInvite < INITIATE.gapH * HOUR) return false;
+  if (!(S.dev && S.dev.unlimited) && fadeBlocked(now)) return false;
+  if (Math.random() >= (S.dev && S.dev.forceInvite ? 1 : INITIATE.chance)) return false;
+  S.lastInvite = now; S.invite = { until: now + INITIATE.minutes * MIN };
+  sayAll(steps(pickFrom("initiate", INITIATE.lines))); save();
+  return true;
+}
+function ctxFor(now) {
+  const p = plan(now), sp = spotOf(p.view, p.spot);
+  const here = !!vis && vis.mode === "idle" && vis.view === S.view;
+  return { act: p.act, awake: p.awake, busy: p.busy, view: p.view, room: man.rooms[p.view].room,
+    sitting: /^(sit|sew)/.test(sp.pose) && here, inBed: sp.mattress !== undefined,
+    back: sp.view === "back" && now >= turnedUntil, here, min: p.min, tier: stageOf(S.love).tier,
+    missed: !!S.mood, outfit: p.outfit, night: p.min >= H(20) || p.min < H(6, 30),
+    lgOwned: lgState().owned.length, lgGarters: lgState().garters.length, lgWearing: lgState().wearing, seen: S.seen, invite: !!(S.invite && now < S.invite.until), kissWoke: !!(S.kissWoke && now < S.kissWoke),
+    ...dressCtx(p.outfit, p.act, now) };
+}
+// v4 (person, 12 Dec): what a line may take for granted. See CONTEXT_RULES in data.js.
+function dressCtx(oid, act, now) {
+  const o = OUTFITS[oid] || {}, L = lgState(), { min, dow } = juneInfo(now);
+  const day = !o.night && !o.lg, cooking = COOKING.includes(act);
+  const tod = min < H(5) ? "night" : min < H(11) ? "morning" : min < H(14) ? "midday" : min < H(17) ? "afternoon" : min < H(21) ? "evening" : "night";
+  const nx = scheduleFor(dow).find(r => r[0] > min);
+  return { dayDress: day, nightwear: !!o.night && !o.lg, lgOut: !!o.lg, lgOnly: oid === "lingerie", chemise: oid === "chemise", robe: oid === "robe",
+    sunday: oid.startsWith("sunday"), apron: oid === "housedress" || (day && cooking), skirt: day || oid === "nightgown",
+    shoes: day, slippers: !!o.night && !o.lg, bare: !!o.lg, stockings: !!L.garter, set: L.wearing, cooking, tod, dow,
+    next: nx ? nx[2] : "asleep", today: todayLog(now).ev };
+}
+// her day so far (resets at 4 AM, her time): gifts, scenes, games... used by TODAY lines and CONTEXT_RULES
+function todayLog(now) {
+  const k = dayOf(now);
+  if (!S.today || S.today.key !== k) S.today = { key: k, ev: {}, said: {} };
+  return S.today;
+}
+function logToday(ev, val = 1) { const t = todayLog(clock()); t.ev[ev] = val === 1 ? (t.ev[ev] || 0) + 1 : val; }
+function lineText(line) { return steps(line).map(b => b[1]).join(" "); }
+function fits(line, c) {
+  if (!c) return true;
+  const t = lineText(line);
+  return CONTEXT_RULES.every(r => !r.re.test(t) || r.ok(c));
+}
+const fitting = (pool, c) => { const f = pool.filter(([, l]) => fits(l, c)); return f.length ? f : pool; };
+
+// her solo dance: a swing step rocking side to side, then a twirl
+const DANCE_STEPS = ["dance_A", "dance_A2", "dance_A", "dance_A2", "dance_A", "dance_A2", "dance_B", "dance_B"];
+function juneDraw(now) {
+  // returns {key, x, y, sprite, face, front overlay} for the frame
+  if (!vis) return null;
+  const p = plan(now);
+  const sp = vis.mode === "idle" ? spotOf(vis.view, vis.spot) : null;
+  let dir, pose, x, feet, placed = false;
+  if (vis.mode === "in" || vis.mode === "out") {
+    const fr = Math.floor(now / 170) % 4 + 1;
+    dir = vis.mode === "in" ? "back" : "front"; pose = "walk_" + fr; x = vis.x; feet = vis.feet;
+  } else {
+    dir = sp.view; pose = sp.pose; x = sp.x; feet = sp.feet;
+    const a = ACTIVITIES[vis.act];
+    if (a && a.anim && dir === "back" && p.awake) pose = a.anim[Math.floor(now / 420) % a.anim.length];
+    if (dir === "back" && now < turnedUntil) { dir = "front"; pose = "stand_B"; }
+    const upright = sp.mattress === undefined && !/^(sit|sew)/.test(sp.pose);
+    if (upright && now < (fx.dance || 0)) { dir = "front"; pose = DANCE_STEPS[Math.floor(now / 430) % DANCE_STEPS.length]; }
+    if (poseOverride && now < poseOverride.until && (upright || poseOverride.force)) {
+      dir = poseOverride.dir || "front"; pose = poseOverride.pose;
+      if (poseOverride.frames) {
+        const i = Math.floor((now - poseOverride.t0) / poseOverride.step);
+        pose = poseOverride.frames[poseOverride.loop ? i % poseOverride.frames.length : Math.min(poseOverride.frames.length - 1, i)];
+      }
+      if (poseOverride.x !== undefined) { x = poseOverride.x; feet = poseOverride.feet; placed = true; }
+    }
+  }
+  // phase 8 (person, 19 Dec): she never jumps from one place to another. Where she actually is (vis.at) walks toward
+  // where she should be (her spot, or where a scene places her) at walking pace; the pose waits until she gets there.
+  let walk = null;
+  if (vis.mode === "idle" && sp) {
+    const bed = sp.mattress !== undefined && !placed;
+    const appr = bed ? spotOf("bedroom_bed", "stand") : null;
+    const adj = bed ? [0, 0] : stageAdj(vis.view, vis.spot, placed);
+    const gx = (bed ? appr.x : x) + adj[0], gf = (bed ? appr.feet : feet) + adj[1];
+    if (!vis.at || vis.at.view !== vis.view) vis.at = { view: vis.view, x: gx, f: gf, t: now };
+    const k = Math.min(0.1, Math.max(0, (now - vis.at.t) / 1000)); vis.at.t = now;
+    const ddx = gx - vis.at.x, ddf = gf - vis.at.f, dist = Math.hypot(ddx, ddf);
+    if (dist > 0.6) {
+      walk = Math.abs(ddx) >= Math.abs(ddf) * 1.2 ? (ddx > 0 ? "right" : "left") : ddf < 0 ? "away" : "toward";
+      if (!stageBusy(now)) { const st = Math.min(dist, WALK_PX_S * k); vis.at.x += ddx / dist * st; vis.at.f += ddf / dist * st; }
+    } else { vis.at.x = gx; vis.at.f = gf; }
+    if (walk) { x = vis.at.x; feet = vis.at.f; placed = true; }            // walking: drawn right where she is (no spot offset)
+    else if (!bed) { x = vis.at.x - adj[0]; feet = vis.at.f - adj[1]; }
+    if (walk) { dir = walk === "away" ? "back" : "front"; pose = "walk_" + (Math.floor(now / 170) % 4 + 1); }
+  }
+  const so = OUTFITS[vis.outfit] && OUTFITS[vis.outfit].lg ? "lingerie" : vis.outfit;     // chemise/robe = lingerie + patches
+  let key = spriteKey(so, dir, pose);
+  if (!man.sprites[key]) key = man.sprites[spriteKey(so, dir, "stand_B")] ? spriteKey(so, dir, "stand_B") : spriteKey("nightgown", dir, pose);
+  let rl = null;                       // strip rummy: her cards-in-hand sprite for what she has taken off
+  if (vis.mode === "idle" && vis.act === "rummy" && S.rummy && dir === "front" && man.rummy) {
+    rl = rummyLook(); if (man.sprites[rl.key]) key = rl.key; else rl = null;
+  }
+  const s = man.sprites[key];
+  let tx, ty;
+  if (sp && sp.mattress !== undefined && !placed) { tx = sp.x - 2; ty = sp.mattress - man.mattress_row; }
+  else { tx = Math.floor(x - Math.floor(s.size[0] / 2)); ty = feet - s.feet; }
+  // little motions: hop, bounce, shake, sway, dance
+  let ox = 0, oy = 0, k;
+  if ((k = now - (fx.hop || -1e9)) < 450) oy -= Math.round(7 * Math.sin(Math.PI * k / 450));
+  if ((k = now - (fx.bounce || -1e9)) < 700) oy -= Math.round(3 * Math.abs(Math.sin(Math.PI * k / 350)));
+  if ((k = now - (fx.shake || -1e9)) < 450) ox += Math.floor(k / 60) % 2 ? 1 : -1;
+  if (now < (fx.sway || 0)) ox += Math.round(2 * Math.sin(now / 300));
+  if (now < (fx.dance || 0)) { ox += Math.round(2 * Math.sin(now * Math.PI / 860)); oy -= Math.round(1.5 * Math.abs(Math.sin(now * Math.PI / 430))); }
+  if (vis.mode === "idle" && sp && sp.mattress !== undefined && !placed) ox = 0;
+  tx += ox; ty += oy;
+  // the face
+  let face = null;
+  if (s.overlay && dir === "front") {
+    if (now < dlg.faceUntil && dlg.face) face = dlg.face;
+    else if (poseOverride && now < poseOverride.until && (pose === poseOverride.pose || (poseOverride.frames || []).includes(pose)) && poseOverride.pose !== "stand_A") face = s.face;
+    else if (S.mood && p.awake) face = S.mood.kind;
+    else if (vis.mode === "idle" && ACTIVITIES[vis.act] && ACTIVITIES[vis.act].face) face = ACTIVITIES[vis.act].face;
+    else if (vis.act === "called") face = "happy";
+    else face = s.face;
+    if (face === "neutral" && now < blinkUntil) face = "blink";
+  }
+  if (vis.mussed && /walk_/.test(pose)) { if (face) face = man.faces.glow ? "glow" : face; }    // v4: still flushed and mussed as she walks off
+  const pats = rl ? rl.pats : lgPatches(vis.outfit, key);
+  if (vis.mussed && man.lg[key + "|mussed"]) pats.push(man.lg[key + "|mussed"]);
+  if (wearsBracelet(now) && man.lg[key + "|br"]) pats.push(man.lg[key + "|br"]);
+  // phase 8: her 3D body, when its frames are ready (the old sprite shows meanwhile, and for scenes not rebuilt yet)
+  let face3 = now < dlg.faceUntil && dlg.face ? dlg.face : poseOverride && now < poseOverride.until ? null : face;
+  if (vis.mussed && /walk_/.test(pose) && man.faces.glow) face3 = "glow";
+  if (vis.mode === "idle" && !p.awake) face3 = null;            // asleep: the move's own closed eyes
+  const st = stageFrame({ dir, pose, x, feet, tx, ty, ox, oy, sp, placed, p, walk }, now);
+  return { s, tx, ty, face, sp, feet: feet + oy, front: vis.mode === "idle" && sp && sp.front, lg: pats, stage: st, face3, blink: now < blinkUntil };
+}
+
+function updateJune(now, dt) {
+  const p = plan(now);
+  if (!vis) {
+    if (now < (S.awayUntil || 0)) return;          // she's off freshening up
+    if (p.view === S.view) {                      // she walks in from under the dialogue box
+      const t = spotOf(p.view, p.spot);
+      const stand = t.mattress !== undefined ? spotOf("bedroom_bed", "stand") : t;
+      vis = { view: p.view, spot: p.spot, outfit: p.outfit, act: p.act, mode: "in", x: stand.x, feet: BOT + 150, target: stand.feet };
+    }
+    return;
+  }
+  if (vis.mode === "in") {
+    vis.feet -= dt * 0.045;
+    if (vis.feet <= vis.target) {
+      const done = pendingArrive; pendingArrive = null;
+      vis.mode = "idle"; vis.spot = p.spot; vis.act = p.act; vis.outfit = p.outfit;
+      vis.at = { view: vis.view, x: vis.x, f: vis.target, t: now };          // phase 8: from here she walks on to her exact place
+      if (done) done(now); else greet(p);
+      brainArrived(p);
+    }
+    return;
+  }
+  if (vis.mode === "out") {
+    if (stageBusy(now)) return;            // phase 8: she stands up / turns round before she walks off
+    vis.feet += dt * 0.05;
+    if (vis.feet > BOT + 170) { const after = vis.after; vis = null; if (after) after(now); }
+    return;
+  }
+  // idle: has her plan moved on?
+  if (p.view !== vis.view) {
+    poseOverride = null; fx = {};
+    const sp = spotOf(vis.view, vis.spot);
+    const start = sp.mattress !== undefined ? spotOf("bedroom_bed", "stand") : sp;
+    const at = vis.at && vis.at.view === vis.view && sp.mattress === undefined ? vis.at : null;      // phase 8: from where she really is
+    vis = { view: vis.view, outfit: vis.outfit, mode: "out", x: at ? at.x : start.x, feet: at ? at.f : start.feet };
+    return;
+  }
+  if (p.spot !== vis.spot || p.act !== vis.act) { vis.spot = p.spot; vis.act = p.act; greet(p); }
+  vis.outfit = p.outfit;
+}
+
+// ---------------------------------------------------------------- June (Enhanced) phase 8: her 3D body in the game
+// stageFrame() turns what juneDraw picked (an old sprite pose at a spot) into one of her 3D moves, lines it up in
+// the room, and plays short in-betweens (turning round, sitting down, standing up) when her posture changes.
+// The old sprites still show while a move's frames are being drawn, and for the scenes not rebuilt yet.
+let JS3 = null;             // window.JuneStage (stage.js loads after this file; picked up on the first frame)
+// what she's doing at a spot (her activity wins over the spot's sprite pose)
+const STAGE_ACT = { breakfast: "stir_pot", supper: "stir_pot", soup: "stir_pot", dishes: "wipe_counter", scrub: "wipe_counter",
+  lunch: "stir_bowl", baking: "stir_bowl", sewing: "sew", knitting: "knit", dusting: "dust", tidying: "dust", dance: "sway_dance",
+  radio: "idle_shift", mirror: "model_A", playful: "cross_legs" };
+// sprite pose -> move (null = not rebuilt yet: the old sprite shows)
+const STAGE_POSE = { stand_A: "idle", stand_B: "stand_B", sit_A: "sit_idle", sit_B: "sit_idle", sew_A: "sew", sew_B: "knit", cook_B: "stir_bowl",
+  stir_A1: "stir_pot", stir_A2: "stir_pot", stir_B1: "stir_pot", stir_B2: "stir_pot", sleep_A: "sleep", sleep_B: "sleep", bed_B: "sleep",
+  model_A: "model_A", model_B: "model_B", kiss_A: "kiss", hug_A: "hug", jump_B: "jump_joy", gasp_A: "surprised", gasp_B: "surprised",
+  pout_A: "pouty", pout_B: "pouty", gift_A: "chocolates", gift_B: "chocolates", dance_A: "sway_dance", dance_A2: "sway_dance", dance_B: "sway_dance" };
+const STAGE_TURNED = new Set(["walk_away", "stir_pot", "wipe_counter", "reach_high", "put_down"]);      // moves that face away by themselves
+const STAGE_SIT = new Set(["sit_idle", "cross_legs", "sew", "knit", "smooth_skirt"]), STAGE_LIE = new Set(["sleep"]);
+const STAGE_OWN = new Set(["jump_joy", "sway_dance"]);
+const STAGE_LOOK = new Set(["stir_bowl", "sew", "knit"]);
+const STAGE_HIDE = { stir_pot: ["saucepan"] };          // the room's own pot is on the stove
+// lining up: [dx, dy] art pixels per view|spot (or per move), measured against the old sprites (tools/p8_align.js)
+const STAGE_AT = { "living_couch|sit": [0, -5], "living_couch|sit_B": [0, -4], "dining|sit": [0, -5], "living_radio|sew": [0, -4], "living_radio|sew_B": [0, -4],
+  "kitchen_stove|stove": [-30, 0], "bedroom_bed|bed": [35, -42], "bedroom_bed|sleep": [35, -42] };
+// in bed she lies under her lilac cover: the cover from the approved sleeping sprite (from column COVER_X on) is laid
+// over her, and her body is only drawn left of it (head, hair and shoulders show)
+const COVER_X = 50;
+let stg = null, stageAheadAt = 0, stageLast = null;      // stageLast: the last frame drawn (holds while the next move draws)
+function stageOutfit(o) {
+  const L = lgState(), O = OUTFITS[o] || {};
+  if (O.lg) return { outfit: O.neg === "A" ? "chemise" : O.neg === "B" ? "robe" : null, set: L.wearing || null, hose: L.garter || null };
+  return { outfit: o, set: L.wearing || null, hose: L.garter || null };
+}
+function stageCat(move, yaw) {
+  if (move === "walk_left" || move === "walk_right") return "walk";
+  const post = isSitMove(move) ? "sit" : STAGE_LIE.has(move) ? "lie" : move === "kneel_down" ? "kneel" : "stand";
+  const back = STAGE_TURNED.has(move) !== (Math.abs(yaw) === 180);
+  return post + (back ? "_b" : "_f");
+}
+const STAGE_BETWEEN = { "stand_f>stand_b": ["turn_around"], "stand_b>stand_f": ["turn_front"], "stand_f>sit_f": ["sit_down"], "stand_b>sit_f": ["turn_front", "sit_down"],
+  "sit_f>stand_f": ["stand_up"], "sit_f>stand_b": ["stand_up", "turn_around"],
+  "sit_f>walk": ["stand_up"], "walk>sit_f": ["sit_down"], "lie_f>stand_f": [], "lie_f>walk": [], "walk>stand_b": ["turn_around"],
+  "kneel_f>stand_f": ["kneel_up"], "kneel_b>stand_b": ["kneel_up"], "kneel_f>stand_b": ["kneel_up", "turn_around"], "kneel_b>stand_f": ["kneel_up", "turn_front"],
+  "kneel_f>walk": ["kneel_up"], "kneel_b>walk": ["kneel_up"], "kneel_f>sit_f": ["kneel_up", "sit_down"], "kneel_b>sit_f": ["kneel_up", "turn_front", "sit_down"] };
+function stageSpec(a, now) {
+  if (!JS3 || (S.enh && S.enh.sprites)) return null;
+  const { dir, pose, sp } = a;
+  let move = null, item;
+  if (vis.mode === "in") move = "walk_away";
+  else if (vis.mode === "out") move = "walk_toward";
+  else if (a.walk) move = { right: "walk_left", left: "walk_right", away: "walk_away", toward: "walk_toward" }[a.walk];     // (walk_left turns to her left = your right)
+  else {
+    const over = poseOverride && now < poseOverride.until;
+    if (!over && now >= (fx.dance || 0) && !(dir === "front" && sp && sp.view === "back") && a.p.awake !== false) move = STAGE_ACT[vis.act] || null;
+    if (!move && now < (fx.dance || 0) && /^dance/.test(pose)) move = "sway_dance";
+    if (!move) move = /^flowers_/.test(pose) ? "flowers" : STAGE_POSE[pose] || null;
+    if (move === "sew" && vis.act === "knitting") move = "knit";
+  }
+  if (!move) return null;
+  const yaw = dir === "back" && !STAGE_TURNED.has(move) ? 180 : 0;
+  const o = stageOutfit(vis.outfit);
+  const d = { move, outfit: o.outfit, set: o.set, hose: o.hose, tier: stageOf(S.love).tier, yaw, phys: stagePhys() };
+  if (wearsBracelet(now)) d.wear = ["bracelet"];             // her charm bracelet on her left wrist (on the days she wears it)
+  if (STAGE_HIDE[move]) d.hide = STAGE_HIDE[move];
+  if (STAGE_LOOK.has(move) && vis.mode === "idle" && (dlg.cur || menu || chatOn)) d.look = "player";      // she looks up at you while you talk
+  if (item) d.item = item;
+  return bodySpec(d, a, now);
+}
+function stageFrame(a, now) {
+  let d = stageSpec(a, now);
+  if (!d) { stg = null; return null; }
+  let key = JS3.keyOf(d); const cat = stageCat(d.move, d.yaw);
+  if (stg && stg.key !== key && stg.idx >= stg.chain.length && JS3.keyOf(Object.assign({}, stg.d, { look: d.look })) === key) {   // eyes up or down: same loop, same timing
+    if (JS3.want(d, true)) { stg.key = key; stg.d = d; } else { d = stg.d; key = stg.key; }      // (the other one shows until it's drawn)
+  }
+  if (!stg || stg.key !== key) {
+    const between = stg && stg.cat !== cat ? (STAGE_BETWEEN[stg.cat + ">" + cat] || []) : [];
+    stg = { key, d, cat, chain: between.map(m => Object.assign({}, d, { move: m, yaw: m === "kneel_up" && stg.d.yaw === 180 ? 180 : 0, hide: undefined, look: undefined, def: undefined })), idx: 0, start: now };
+  }
+  let pick = null;
+  while (stg.idx < stg.chain.length) {
+    const en = JS3.want(stg.chain[stg.idx], true);
+    if (!en) { stg.idx++; stg.start = now; continue; }           // not drawn yet: skip the in-between, never wait for it
+    const t = (now - stg.start) / 1000;
+    if (t < JS3.duration(en)) { pick = { en, i: JS3.frameIndex(en, t) }; break; }
+    stg.idx++; stg.start += JS3.duration(en) * 1000;
+  }
+  let hold = false;
+  if (!pick) {
+    const en = JS3.want(d, true);
+    if (en) pick = { en, i: JS3.frameIndex(en, (now - stg.start) / 1000) };
+    else {           // not drawn yet: never the old sprite somewhere else. Standing: she stands right there (facing the way the
+      stg.start = now;                // move will); otherwise her last drawn frame holds. The move starts from its first frame once drawn.
+      const back = /_b$/.test(cat) || STAGE_TURNED.has(d.move) || d.yaw === 180;
+      const he = /^stand/.test(cat) ? JS3.want(Object.assign({}, d, { move: "idle", yaw: back ? 180 : 0, hide: undefined, look: undefined, def: undefined }), true) : null;
+      if (he) { pick = { en: he, i: JS3.frameIndex(he, 0) }; hold = true; }
+      else return stageLast && stageLast.view === vis.view && JS3.want(stageLast.d, true) ? stageLast.out : null;
+    }
+  }
+  // where: the old sprite's frame origin is her body's origin (her rest pose == the locked sprite)
+  const walking = vis.mode !== "idle" || !!a.walk;
+  const inBed = !walking && a.sp && a.sp.mattress !== undefined && !a.placed;
+  const adj = inBed ? (STAGE_AT[vis.view + "|" + (vis.spot || "")] || [0, 0]) : stageAdj(vis.view, vis.spot, a.placed);
+  let dx = walking ? 0 : adj[0], dy = walking || hold ? 0 : adj[1];      // standing in for a seated move: no seat drop
+  if (STAGE_OWN.has(d.move)) { dx -= a.ox; dy -= a.oy; }      // her jump and dance move by themselves (no sprite hop/sway on top)
+  const out = { en: pick.en, i: pick.i, x: Math.round(a.tx + dx - pick.en.ox), y: Math.round(a.ty + dy - pick.en.oy), dx, dy };
+  const sp = a.sp;
+  if (!walking && sp && sp.mattress !== undefined && STAGE_LIE.has(d.move)) {
+    const so = OUTFITS[vis.outfit] && OUTFITS[vis.outfit].lg ? "lingerie" : vis.outfit;
+    const cs = man.sprites[spriteKey(so, "front", "sleep_B")] || man.sprites[spriteKey("nightgown", "front", "sleep_B")];
+    if (cs) out.cover = { r: [cs.r[0], cs.r[1] + COVER_X, cs.r[2], cs.r[3] - COVER_X, cs.r[4]], x: Math.round(a.tx + cs.o[0] + COVER_X), y: Math.round(a.ty + cs.o[1]) };
+  }
+  stageLast = { out, view: vis.view, d: pick.en.d };
+  return out;
+}
+const WALK_PX_S = 34;           // her walking pace across the room, art pixels a second
+// where her 3D body stands at a spot, relative to the old sprite's spot (seats, the stove); 0 with the old sprites
+function stageAdj(view, spot, placed) {
+  if (placed || !JS3 || (S.enh && S.enh.sprites)) return [0, 0];
+  const k = view + "|" + (spot || "");
+  return STAGE_AT[k] && !/^bedroom_bed\|/.test(k) ? STAGE_AT[k] : [0, 0];
+}
+const PHYS_DEFAULT = 0.5;        // person 19 Dec: Gentle body movement is the default
+function stagePhys() {
+  if (S.enh && !S.enh.physV2) { if (S.enh.phys === undefined || S.enh.phys === 1) S.enh.phys = PHYS_DEFAULT; S.enh.physV2 = 1; }     // once: old Natural default -> Gentle
+  return S.enh && S.enh.phys !== undefined ? S.enh.phys : PHYS_DEFAULT;
+}
+function stageBusy(now) { return !!(stg && stg.idx < stg.chain.length); }
+// what else she may do soon: draw it ahead (her walk, standing, the spot she's heading to)
+function stageAhead(now) {
+  if (!JS3 || !vis || (S.enh && S.enh.sprites)) return;
+  const o = stageOutfit(vis.outfit), base = { outfit: o.outfit, set: o.set, hose: o.hose, tier: stageOf(S.love).tier, phys: stagePhys(), wear: wearsBracelet(clock()) ? ["bracelet"] : undefined };
+  for (const m of ["walk_away", "walk_toward", "walk_left", "walk_right", "idle", "stand_B", "turn_front", "turn_around", "sit_down", "stand_up"]) JS3.want(Object.assign({ move: m, yaw: 0 }, base), false);
+  JS3.want(Object.assign({ move: "idle", yaw: 180 }, base), false);
+}
+
+// ---- phase 8 (person, 19 Dec): her body and her words stay in sync
+// Body moves she may pick in chat ("body"): approved base moves that need no prop and suit talking, plus her approved own moves.
+// Hugs and kisses stay actions (their rules), skirt lifts belong to the lead-up scenes, housework/floor/reach moves come from activities.
+const BODY_STAND = ["lift_hem", "lift_hem_high", "wave", "blow_kiss", "curtsy", "nod_yes", "shake_no", "beckon", "shy_sway", "surprised", "pouty", "twirl", "sway_dance",
+  "jump_joy", "skirt_swish", "model_A", "model_B", "stretch", "stand_B", "idle_shift"];
+const BODY_SIT = ["cross_legs", "smooth_skirt"];
+const BODY_EXTRA = { turn_around: { says: "turns around and shows him her back, and stays turned away until she turns back (this is what \"turn around\" means)", stand: true },
+  face_him: { says: "turns back round to face him", stand: true },
+  kneel: { says: "kneels down on the floor in front of him and stays kneeling until she gets up", stand: true },
+  get_up: { says: "gets up off her knees", stand: true } };
+// skirt lifts (approved moves): only once she's that close to him (person 19 Dec: she must not refuse approved moves)
+const BODY_TIER = { lift_hem: 1, lift_hem_high: 2 };      // (lift_hem_high itself only goes past mid-thigh at Head over heels)
+const TURN_HOLD = 3 * 60000;          // turned away: stays so until she turns back, moves, starts another move or 3 minutes pass
+// old pose gestures -> her 3D body (so a gesture she picks is never an old sprite popping in)
+const GESTURE_BODY = { hands_on_hips: "model_B", pose: "model_A", cross_arms: "pouty", pout: "pouty", stamp: "pouty", hand_to_mouth: "surprised",
+  gasp: "surprised", blow_kiss: "blow_kiss", jump: "jump_joy", dance: "sway_dance", turn_away: "turn_around", hand_to_chest: "own_touched", hug: "own_hooray" };
+let bodyAsk = null, bodyLast = null, bodyFace = null, bodyKneel = null;     // bodyKneel: she's kneeling until she gets up     // bodyFace: she's holding her back to him           // { name, ask, start, until } ; bodyLast = what her body did last (for her words)
+const on3D = () => !!(JS3 && !(S.enh && S.enh.sprites));
+const isSitMove = n => { if (STAGE_SIT.has(n)) return true; const m = window.JuneMotion && JuneMotion.byName[n];
+  return !!(m && m.recipe && m.recipe.steps && STAGE_SIT.has(m.recipe.steps[0].move)); };
+function bodyMoves(sitting) {
+  const JMm = window.JuneMotion; if (!JMm) return [];
+  const own = (window.JuneCompose ? JuneCompose.library() : []).filter(m => /^own_/.test(m.name) && m.approved && isSitMove(m.name) === sitting);
+  const base = (sitting ? BODY_SIT : BODY_STAND).map(n => JMm.byName[n]).filter(Boolean);
+  const tier = stageOf(S.love).tier;
+  const out = base.concat(own).filter(m => tier >= (BODY_TIER[m.name] || 0)).map(m => [m.name, m.says]);
+  if (!sitting && bodyKneel) return [["get_up", BODY_EXTRA.get_up.says]];          // kneeling: she gets up before anything else
+  if (!sitting) { out.push(["kneel", BODY_EXTRA.kneel.says], ["turn_around", BODY_EXTRA.turn_around.says]); if (bodyFace) out.push(["face_him", BODY_EXTRA.face_him.says]); }
+  return out;
+}
+function bodyStart(name, now) {
+  if (!on3D() || !name || name === "none") return false;
+  const c = ctxFor(now);
+  if (name === "turn_away" || name === "show_back") name = "turn_around";
+  if (!c.awake || c.inBed || !bodyMoves(false).concat(bodyMoves(true)).some(([n]) => n === name)) return false;
+  if (name === "kneel") { bodyKneel = { until: now + TURN_HOLD }; bodyAsk = null; bodyLast = { name, t: now }; return true; }
+  if (name === "get_up") { bodyKneel = null; bodyLast = { name, t: now }; return true; }           // the kneel_up in-between plays
+  if (name === "face_him") { bodyFace = null; bodyLast = { name, t: now }; return true; }       // the turn_front in-between plays
+  if (name === "turn_around") { bodyFace = { until: now + TURN_HOLD }; bodyLast = { name, t: now }; return true; }   // the turn_around in-between plays
+  bodyAsk = { name, ask: now, start: 0, until: 0, sit: isSitMove(name) }; return true;      // waits until her posture fits
+}
+// person 19 Dec: when she's turned away, she stays turned away, and her moves play facing away too (twirl with her back to him...)
+function awayNow(d, a, now) {
+  if (!bodyFace) return false;
+  if (now > bodyFace.until || a.walk || vis.mode !== "idle") { bodyFace = null; return false; }
+  return /^stand/.test(stageCat(d.move, 0)) && !STAGE_TURNED.has(d.move);
+}
+// stageSpec hook: her chosen body move, once her posture fits and it's drawn (never waits on screen: until then she carries on)
+function bodySpec(d, a, now) {
+  const away = awayNow(d, a, now);
+  if (bodyKneel && (now > bodyKneel.until || a.walk || vis.mode !== "idle" || !/^stand/.test(stageCat(d.move, 0)))) bodyKneel = null;
+  if (bodyKneel) return Object.assign({}, d, { move: "kneel_down", yaw: away ? 180 : 0, look: undefined, hide: undefined, item: undefined, def: undefined });   // holds its last frame
+  const base = away ? Object.assign({}, d, { yaw: 180, look: undefined }) : d;
+  const b = bodyAsk; if (!b) return base;
+  if (b.start && now > b.until) { bodyAsk = null; return base; }
+  if (a.walk || vis.mode !== "idle") { if (b.start) { bodyAsk = null; return d; } b.ask = now; return d; }      // she gets there first
+  if (!b.start && now - b.ask > 12000) { bodyAsk = null; return base; }     // not drawn in time: skip it
+  const cat = stageCat(d.move, d.yaw); if (/^lie/.test(cat) || (b.sit !== /^sit/.test(cat))) return base;
+  const def = window.JuneMotion && JuneMotion.byName[b.name];
+  const nd = Object.assign({}, d, { move: b.name, yaw: away && !b.sit ? 180 : 0, hide: undefined, look: undefined, item: undefined });
+  if (def && /^own_/.test(b.name)) nd.def = def;
+  const en = JS3.want(nd, true); if (!en) return base;
+  if (!b.start) { b.start = now; b.until = now + (def && def.loop ? 6000 : JS3.duration(en) * 1000 + 400);
+    bodyLast = { name: b.name, t: now, away: nd.yaw === 180 }; if (bodyFace) bodyFace.until = Math.max(bodyFace.until, b.until + 60000); }
+  return nd;
+}
+function bodyAhead() {         // draw the likeliest ones ahead while he types
+  if (!on3D() || !vis) return;
+  const o = stageOutfit(vis.outfit), base = { outfit: o.outfit, set: o.set, hose: o.hose, tier: stageOf(S.love).tier, phys: stagePhys(), wear: wearsBracelet(clock()) ? ["bracelet"] : undefined };
+  const c = ctxFor(clock());
+  for (const m of c.sitting ? ["own_seated_wave", "cross_legs"] : ["wave", "nod_yes", "shake_no", "blow_kiss"]) {
+    const def = /^own_/.test(m) && window.JuneMotion ? JuneMotion.byName[m] : null; if (/^own_/.test(m) && !def) continue;
+    JS3.want(Object.assign({ move: m, yaw: 0 }, base, def ? { def } : {}), false);
+  }
+}
+// what her body is doing right now, in words for her prompts
+function bodyNow(c, now) {
+  if (!vis || !c.here && !vis) return "";
+  const place = (BRAIN_PLACES[vis.view + "." + vis.spot] || "").replace(/^(sit|stand|lie|lounge|pose) /, "") || ROOM_NAMES[c.room];
+  const JMm = window.JuneMotion, cur = stg && stg.d ? stg.d.move : null, cat = stg ? stg.cat : null;
+  let post;
+  if (vis.mode === "in" || vis.mode === "out") post = "walking";
+  else if (vis.at && vis.at.view === vis.view && stg && stg.cat === "walk") post = "walking across the room to your spot";
+  else if (c.inBed) post = c.awake ? "lying in bed" : "asleep in bed";
+  else if (cat ? /^sit/.test(cat) : c.sitting) post = "sitting down";
+  else if (cat && /^kneel/.test(cat)) post = "kneeling on the floor" + (cat === "kneel_b" ? " with your back to him" : " in front of him") + "; you stay kneeling until you pick get_up";
+  else if (bodyFace && cat === "stand_b") post = "standing with your back to him, as he asked; you stay turned away until you pick face_him, and any standing move you do now is done facing away from him";
+  else post = "standing" + (cat === "stand_b" ? ", turned away from him (you turn round to face him when he talks to you)" : ", facing him");
+  const doing = cur && JMm && JMm.byName[cur] && !/^(idle|stand_B|sit_idle|walk_)/.test(cur) ? ` (what your body shows: ${JMm.byName[cur].says})` : "";
+  const last = bodyLast && now - bodyLast.t < 60000 && JMm && (JMm.byName[bodyLast.name] || BODY_EXTRA[bodyLast.name]) ?
+    `; a moment ago your body did this: ${(JMm.byName[bodyLast.name] || BODY_EXTRA[bodyLast.name]).says}` : "";
+  return `${post}, ${place}${doing}${last}`;
+}
+
+// ---------------------------------------------------------------- dialogue
+// a step is [face, text, fx, who]; fx is a space-separated list (see FX in nextLine)
+// 8 Dec: {under} = what she has on underneath (her set, or her everyday things; plus stockings), capitalised to start a sentence
+function underWord() {
+  const L = lgState(), set = L.wearing && LINGERIE.sets[L.wearing];
+  let w = set ? "the " + set.short + " set you bought me" : "my plain pink cottons";
+  if (L.garter && LINGERIE.garters[L.garter]) w += " and my " + LINGERIE.garters[L.garter].short;
+  return w;
+}
+function fillUnder(t) {
+  if (!t.includes("{under}")) return t;
+  const w = underWord();
+  return t.replace(/(^|[.!?] |\.\.\.)\{under\}/g, (m, p) => p + w[0].toUpperCase() + w.slice(1)).replace(/\{under\}/g, w);
+}
+function say(face, t, who = "June", fxs = "") {
+  t = fillTokens(fillUnder(t));
+  boxed(t.replace(/\{dress\}/g, vis && OUTFITS[vis.outfit].word ? OUTFITS[vis.outfit].word : vis && OUTFITS[vis.outfit].night ? "nightie" : "dress").replace(/\{Flowers\}/g, FLOWER_KINDS[S.flowerKind || "roses"].name).replace(/\{flowers\}/g, FLOWER_KINDS[S.flowerKind || "roses"].name.toLowerCase()), who)
+    .forEach((part, i) => dlg.queue.push({ face, t: part, who, fx: i ? "" : fxs }));
+}
+// v4 (person, 12 Dec): a beat that would run past its box is split at sentence ends (then at word breaks) into
+// more taps. With a name on top the box holds 4 lines, narration 5. Narration keeps its brackets on each part.
+const BOX_W = 166, ABBR = /\b(Mrs|Mr|Dr|St)\. /g;
+function boxed(t, who) {
+  const per = who ? 4 : 5;
+  if (wrap(t, BOX_W).length <= per) return [t];
+  const paren = /^\(.*\)$/.test(t);
+  let body = paren ? t.slice(1, -1) : t;
+  body = body.replace(ABBR, "$1\u0001");
+  const sents = body.match(/[.!?]*[^.!?]+(?:[.!?]+['"\u0001]*|$)\s*/g) || [body];
+  const wrapP = x => (paren ? "(" + x.trim() + ")" : x.trim()).replace(/\u0001/g, ". ");
+  const out = []; let cur = "";
+  const fitsBox = x => wrap(wrapP(x), BOX_W).length <= per;
+  for (const s of sents) {
+    if (fitsBox(cur + s)) { cur += s; continue; }
+    if (cur) { out.push(wrapP(cur)); cur = ""; }
+    if (fitsBox(s)) { cur = s; continue; }
+    let line = "";                                   // one very long sentence: break between words
+    for (const w of s.split(" ")) { if (fitsBox(line + w + " ")) line += w + " "; else { out.push(wrapP(line)); line = w + " "; } }
+    cur = line;
+  }
+  if (cur.trim()) out.push(wrapP(cur));
+  return out.filter(x => x.replace(/[()]/g, "").trim());
+}
+// v4: {tod} this morning / this afternoon..., {task} what she was busy with, {next} what's next in her day
+function fillTokens(t) {
+  if (!t.includes("{")) return t;
+  const c = dressCtx(vis ? vis.outfit : plan(clock()).outfit, plan(clock()).act, clock());
+  return t.replace(/\{tod\}/g, TOD_WORDS[c.tod]).replace(/\{task\}/g, (ACTIVITIES[plan(clock()).act] || {}).task || "the housework")
+          .replace(/\{next\}/g, (ACTIVITIES[c.next] || {}).task || "supper");
+}
+function sayAll(steps) { for (const st of steps) say(st[0], st[1], st[3] === undefined ? "June" : st[3], st[2] || ""); }
+function steps(line) { return Array.isArray(line[0]) ? line.map(x => x.slice()) : [line.slice()]; }
+function nextLine(now) {
+  if (dlg.cur && dlg.cur.fade && !fade) startFade(now);
+  dlg.cur = dlg.queue.shift() || null; dlg.shown = 0; dlg.page = 0; dlg.doneAt = 0;
+  if (!dlg.cur) return;
+  if (dlg.cur.face) { dlg.face = dlg.cur.face; dlg.faceUntil = now + 6000; }
+  const fxs = (dlg.cur.fx || "").split(" ").filter(Boolean);
+  for (const f of fxs) runFx(f, now);
+  // a little life on her own: a gasp when she's surprised, arms crossed or a stamp when she pouts
+  const posed = fxs.some(f => POSE_FX[f.replace(/\d+$/, "")] || ["back", "dance", "tsway", "hem"].includes(f));
+  if (!posed && dlg.cur.who === "June") {
+    if (dlg.cur.face === "surprised" && Math.random() < 0.6) runFx("gasp", now);
+    else if (dlg.cur.face === "pouty" && Math.random() < 0.5) runFx("pout", now);
+  }
+}
+// pose fx: a name, or a list to pick from at random. flowers_* get the bouquet he brought (S.flowerKind)
+const POSE_FX = { kiss: "kiss_A", model: "model_A", hips: "model_B", standA: "stand_A", standB: "stand_B",
+  hug: "hug_A", jump: "jump_B", gasp: ["gasp_A", "gasp_B"], mouth: "gasp_A", chest: "gasp_B",
+  pout: ["pout_A", "pout_B"], cross: "pout_A", stamp: "pout_B",
+  flowers: ["flowers_A", "flowers_B"], bouquet: "flowers_A", smell: "flowers_B", choc: ["gift_A", "gift_B"], chocbox: "gift_B",
+  slip: "undress_1", strap: "strap_A", undressA: "undress_A", undressB: "undress_B", undress: ["undress_A", "undress_B"] };
+const POSE_HOLD = { jump: 900, gasp: 2600, mouth: 2600, chest: 2600, stamp: 2600,
+  slip: 30000, strap: 12000, undressA: 30000, undressB: 30000, undress: 30000 };
+// fade-scene lead-ups (approved art 8 Dec): she bends over the counter / table and her skirt goes up;
+// she kneels and ties her hair up. These hold (keep) until the fade, and nothing else may replace them.
+const BEND_AT = { kitchen_sink: [95, 186], kitchen_stove: [112, 186], dining: [112, 207] };
+const SCENE_FX = { bend: "", hike: "_up", kneel: "kneel_A", tie: "tie_A", wakeopen: "bed_B_open", perch: "sit_A", part: "counter_part", aftera: "after_A" };
+// 8 Dec: sitting on the counter (front view). x per kitchen view; COUNTER_TY = the sprite's top row in the room, the
+// same for both poses (her body sits at the same sprite rows), so her seat rests on the counter's front edge (row 124)
+const COUNTER_AT = { kitchen_sink: 95, kitchen_stove: 100 }, COUNTER_TY = 25;
+function sceneFx(name, now) {
+  if (!vis || vis.mode !== "idle") return;
+  if (name === "wakeopen") {          // in bed: her mouth opens wide over three frames, then holds till the fade
+    const frames = [1, 2, 3].map(i => "bed_B_open" + i);
+    if (!man.sprites[spriteKey(OUTFITS[vis.outfit].lg ? "lingerie" : vis.outfit, "front", frames[0])]) return;
+    turnedUntil = 0; fx.dance = 0;
+    poseOverride = { pose: frames[0], frames, t0: now, step: 700, dir: "front", force: true, keep: true, until: now + 10 * MIN };
+    return;
+  }
+  let pose, dir = "front", x, feet;
+  if (name === "perch" || name === "part") {
+    if (COUNTER_AT[vis.view] === undefined) return;
+    const so = OUTFITS[vis.outfit] && OUTFITS[vis.outfit].lg ? "lingerie" : vis.outfit;
+    const sp = man.sprites[spriteKey(so, "front", SCENE_FX[name])]; if (!sp) return;
+    turnedUntil = 0; fx.dance = 0; fx.sway = 0;
+    poseOverride = { pose: SCENE_FX[name], dir, x: COUNTER_AT[vis.view], feet: COUNTER_TY + sp.feet, force: true, keep: true, noShadow: true, until: now + 10 * MIN };
+    return;
+  }
+  if (name === "bend" || name === "hike") {
+    const at = BEND_AT[vis.view]; if (!at) return;
+    pose = (vis.view === "dining" ? "bend_table" : "bend_counter") + SCENE_FX[name]; dir = "back"; [x, feet] = at;
+  } else {
+    const st = spotOf(vis.view, "stand"); pose = SCENE_FX[name]; x = st.x; feet = st.feet;
+  }
+  const so = OUTFITS[vis.outfit] && OUTFITS[vis.outfit].lg ? "lingerie" : vis.outfit;       // v4: lingerie outfits have these too
+  if (!man.sprites[spriteKey(so, dir, pose)]) return;
+  turnedUntil = 0; fx.dance = 0;
+  if (name === "aftera") { S.afterLook = "after_A"; poseOverride = { pose, dir, x, feet, force: true, keep: true, until: now + 30 * MIN }; return; }
+  poseOverride = { pose, dir, x, feet, force: true, keep: true, until: now + 10 * MIN };
+}
+const held = now => poseOverride && poseOverride.keep && now < poseOverride.until;
+// tease dance (8 Dec): tsway = hands behind her head, hips rocking (two frames, looped, with a side-to-side sway);
+// hem = she draws the side of her skirt up her thigh (day dresses), else hands on hips
+function teaseFx(name, now) {
+  if (!vis || vis.mode !== "idle") return;
+  const so = OUTFITS[vis.outfit] && OUTFITS[vis.outfit].lg ? "lingerie" : vis.outfit;
+  turnRound(now, null); fx.dance = 0;
+  if (name === "tsway") {
+    const frames = ["tease_sway", "tease_sway2"];
+    if (!man.sprites[spriteKey(so, "front", frames[0])]) { runFx("dance", now); return; }
+    poseOverride = { pose: frames[0], frames, loop: true, t0: now, step: 650, until: now + 9000 };
+    fx.sway = 0;                       // v2: the frames carry the hip sway themselves (her feet stay planted)
+  } else {
+    fx.sway = 0;
+    poseOverride = { pose: man.sprites[spriteKey(so, "front", "tease_hem_A")] ? "tease_hem_A" : "model_B", until: now + 9000 };
+  }
+}
+function runFx(f, now) {
+  const m = f.match(/^([a-z]+)(\d*)$/i); if (!m) return;
+  const name = m[1], n = +(m[2] || 3);
+  if (SCENE_FX[name] !== undefined) { sceneFx(name, now); return; }
+  if (name === "freshen") { freshenUp(now); return; }
+  if (name === "strip" || name === "bare" || name === "rummyend") { rummyFx(name, now); return; }
+  if (name === "tsway" || name === "hem") { if (!held(now)) teaseFx(name, now); return; }
+  if (held(now) && (POSE_FX[name] || name === "back" || name === "turn" || name === "dance")) return;   // a lead-up pose holds
+  if (POSE_FX[name]) {
+    let pose = POSE_FX[name]; if (Array.isArray(pose)) pose = rnd(pose);
+    if (pose.startsWith("flowers_")) pose += "_" + (S.flowerKind || "roses");
+    turnRound(now, null); fx.dance = 0; poseOverride = { pose, until: now + (POSE_HOLD[name] || 4000) };
+    if (name === "jump") fx.hop = now;
+  }
+  else if (name === "back") { turnedUntil = 0; poseOverride = { pose: "stand_A", dir: "back", until: now + 6000 }; }
+  else if (name === "turn") turnRound(now, null);
+  else if (name === "hop" || name === "bounce" || name === "shake") fx[name] = now;
+  else if (name === "sway") fx.sway = now + 5000;
+  else if (name === "dance") { turnRound(now, null); poseOverride = null; fx.dance = now + 8000; burst("note", 7, now, 900); }
+  else if (name === "hearts") burst("heart", n, now, 180);
+  else if (name === "notes") burst("note", n, now, 400);
+  else if (name === "sparkle") burst("spark", n + 3, now, 90);
+  else if (name === "bang") burst("bang", 1, now, 0);
+  else if (name === "dots") burst("dots", 1, now, 0);
+  else if (name === "zzz") burst("z", n, now, 600);
+  else if (name === "fade") dlg.cur.fade = true;
+}
+// ---------------------------------------------------------------- lines that don't repeat (a shuffle bag)
+// Every action remembers which of its lines she has already said (S.lines, kept in the save).
+// She picks at random from the ones she hasn't said yet. Once a set is used up it starts over
+// in a fresh random order, and never opens with the line she just said.
+// Lines for her stage = the list for the highest stage <= hers plus the one below it.
+function poolOf(t, tier, pre = "") {
+  if (!t) return [];
+  if (Array.isArray(t)) return t.map((l, i) => [pre + i, l]);
+  const all = Object.keys(t).map(Number).sort((x, y) => y - x);
+  let ks = all.filter(k => k <= tier).slice(0, 2);
+  if (!ks.length) ks = [all[all.length - 1]];
+  return ks.flatMap(k => t[k].map((l, i) => [pre + k + "." + i, l]));
+}
+let bagInfo = "";
+function bagOf(id) { S.lines = S.lines || {}; return S.lines[id] || (S.lines[id] = { u: [], l: "" }); }
+function fresh(id, pool) { const b = bagOf(id); return pool.filter(([k]) => !b.u.includes(k)); }
+function drawLine(id, pool, resetAll = false) {
+  const b = bagOf(id);
+  let left = fresh(id, pool);
+  if (!left.length) {                    // all used: start over, but not with the line she just said
+    const mine = new Set(pool.map(x => x[0]));
+    b.u = resetAll ? [] : b.u.filter(k => !mine.has(k)); b.n = (b.n || 0) + 1;
+    left = pool.length > 1 ? pool.filter(([k]) => k !== b.l) : pool;
+  }
+  // v4 (person, 12 Dec): each new game shuffles every list into its own order (S.seed); after a full round the
+  // order reshuffles (b.n). Within that order she says the first line that fits right now (pools come pre-filtered).
+  if (!left.length) left = pool;
+  b.n = b.n || 0;
+  const rank = k => hash32(S.seed + "|" + id + "|" + k + "|" + b.n);
+  const [k, line] = left.reduce((m, x) => rank(x[0]) < rank(m[0]) ? x : m);
+  b.u.push(k); b.l = k;
+  bagInfo = `${id} ${pool.length - left.length + 1}/${pool.length}`;
+  return line;
+}
+const pickFrom = (id, arr, c) => drawLine("@" + id, fitting(poolOf(arr, 0), c));
+function hash32(str) { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+const rnd = arr => arr[Math.floor(Math.random() * arr.length)];
+function situations(c, a) {
+  const out = [];
+  if (a && a.sits) for (const [k, f] of Object.entries(a.sits)) if (f(c)) out.push(k);
+  if (c.busy) out.push("busy");
+  if (c.sitting) out.push("sitting");
+  if (c.inBed) out.push("bed");
+  if (c.back) out.push("back");
+  if (c.min >= H(20) || c.min < H(5)) out.push("night");
+  if (c.min >= H(5) && c.min < H(11)) out.push("morning");
+  if (c.min >= H(13) && c.min < H(17)) out.push("afternoon");
+  if (c.min >= H(17) && c.min < H(21)) out.push("evening");
+  if (c.lgOut) out.push("lg");                  // v4: just her lingerie / chemise / robe
+  if (c.sunday) out.push("sunday");
+  if (c.cooking) out.push("cooking");
+  if (S.mood) out.push(S.mood.kind);
+  return out;
+}
+
+// ---------------------------------------------------------------- actions
+// first: a scene that plays once, or {stage: scene} so a new stage brings its own first time
+function firstScene(a, tier, c) {
+  if (!a.first) return null;
+  if (a.gift && (S.gifts[a.id] || 0) > 1) return null;         // a gift's first-time line only the very first time he gives it
+  const f = Array.isArray(a.first) ? { [a.tier]: a.first } : a.first;
+  for (const k of Object.keys(f).map(Number).sort((x, y) => x - y)) {
+    if (k > tier) break;
+    const key = k === a.tier ? a.id : a.id + ":" + k;
+    if (!S.firsts[key]) {
+      S.firsts[key] = 1;
+      // v4.1 (person, 12 Dec): a new game picks its own version of each first time (S.seed), one that suits the moment
+      const vs = [f[k]].concat(k === a.tier && typeof FIRST_ALT !== "undefined" && FIRST_ALT[a.id] || []);
+      const order = vs.map((v, i) => [hash32(S.seed + "|first|" + key + "|" + i), v]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
+      return order.find(v => fits(v, c)) || order[0];
+    }
+  }
+  return null;
+}
+const keepsBack = (a, c) => typeof a.keepBack === "function" ? a.keepBack(c) : !!a.keepBack;
+function available(b, c) {
+  return ACTIONS.filter(a => a.b === b && a.tier <= c.tier && (c.here || a.call) && a.when(c));
+}
+function doAction(a, now, over) {      // over: typed-chat beats that replace her scripted line
+  const c = ctxFor(now);
+  menu = null;
+  if (a.menu === "outfits") { openOutfits(c); return; }
+  if (a.menu === "lingerie") { openLingerieShop(c); return; }
+  if (a.menu === "wear") { openWearMenu(c); return; }
+  if (a.menu === "slip") { openSlipMenu(c); return; }
+  if (a.cost) {
+    if (S.money < a.cost) { say(null, `You need ${money(a.cost)}. You have ${money(S.money)}.`, ""); return; }
+    S.money -= a.cost;
+  }
+  if (a.cost || a.gift) { S.gifts[a.id] = (S.gifts[a.id] || 0) + 1; (S.giftWhen || (S.giftWhen = {}))[a.id] = now; }      // what he gave her (she knows it came from him)
+  S.seen[a.id] = 1;
+  if (a.logs) logToday(a.logs);
+  dlg.queue = []; dlg.cur = null;
+  // fade-to-black scenes: at most FADE_LIMIT.perDay a day (her day), at least FADE_LIMIT.gapH hours apart
+  if (a.fade && !(S.dev && S.dev.unlimited)) {
+    const why = fadeBlocked(now);
+    if (why) { turnRound(now, a); sayAll(steps(pickFrom("fade_" + why, FADE_LIMIT[why]))); addLove(paced(0.5, now)); save(); return; }
+  }
+  if (a.id === "flowers") S.flowerKind = on3D() ? "roses" : pickFrom("flowerkind", Object.keys(FLOWER_KINDS));     // her 3D bouquet is red and pink roses
+  if (a.busyNo && c.busy && Math.random() < 0.3) {
+    turnRound(now, a); sayAll(steps(pickFrom("notnow", NOT_NOW))); addLove(paced(0.5, now)); save(); return;
+  }
+  const uses = (S.uses[a.id] || []).filter(t => now - t < 4 * HOUR);
+  let g = a.love * Math.pow(0.5, uses.length);
+  if (a.gift) g *= 1.5 - S.love / 100;                 // gifts count most when she's low
+  uses.push(now); S.uses[a.id] = uses;
+  if (S.mood && --S.mood.left <= 0) S.mood = null;
+  // which line: the first-time scene, a line for this situation, or her usual lines for her stage
+  let line = over ? null : firstScene(a, c.tier, c);
+  if (line && a.first && !a.gift) addMemory(`A first between us: he chose "${a.label}". I'll never forget it.`, 8, "game");
+  else if (a.fade && ((S.dev && S.dev.unlimited) || !fadeBlocked(now))) addMemory(`We slipped away together ("${a.label}").`, 6, "game");
+  const sit = situations(c, a).filter(k => a.situ && a.situ[k]);
+  const only = sit.find(k => (a.only || []).includes(k));          // situations that always use their own lines
+  if (over) line = over;
+  else if (line) {}
+  else if (only) line = drawLine(a.id, fitting(poolOf(a.situ[only], c.tier, only + ":"), c));
+  else {
+    const ok = pool => pool.filter(([, l]) => fits(l, c));
+    const soft = ok(sit.flatMap(k => poolOf(a.situ[k], c.tier, k + ":")));
+    const again = uses.length > 2 ? ok(poolOf(a.again, c.tier, "again:")) : [];
+    const fa = fresh(a.id, again), fs = fresh(a.id, soft);
+    if (fa.length && Math.random() < 0.5) line = drawLine(a.id, fa);           // she notices you repeating
+    else if (fs.length && Math.random() < (a.situP ?? 0.6)) line = drawLine(a.id, fs);
+    else {
+      let pool = fitting(poolOf(a.lines, c.tier), c);
+      if (a.gift && (S.gifts[a.id] || 0) <= 1) { const f = pool.filter(([, l]) => !GIFT_REPEAT_RX.test(JSON.stringify(l))); if (f.length) pool = f; }   // the first one isn't "another one"
+      line = drawLine(a.id, pool, true);
+    }
+  }
+  const st = steps(line);
+  if (a.gift) addMemory(giftMemory(a, st), a.cost >= 7 ? 7 : 5, "game");      // 19 Dec: what it was, in her own words (the brand, the charm, the song...)
+  if (!over) contextBeats(a, c, st, now);
+  else if (a.fade && FADE_PREP[c.act]) st.unshift(...steps(pickFrom("prep_" + c.act, FADE_PREP[c.act], c)));
+  const extra = [only && a.situFx ? a.situFx[only] : a.fx, a.pose && Object.keys(POSE_FX).find(k => POSE_FX[k] === a.pose), a.hearts && "hearts" + a.hearts].filter(Boolean).join(" ");
+  if (extra) st[0][2] = ((st[0][2] || "") + " " + extra).trim();
+  if (a.call || a.goto) S.fadeBed = null;             // calling her always gets her up and moving
+  if (a.rummy) { startRummy(now, st); addLove(paced(g, now)); save(); return; }
+  if (a.tease && c.tier >= 3 && ((S.dev && S.dev.unlimited) || !fadeBlocked(now)) && Math.random() < TEASE.bedChance) {
+    st.push(...steps(pickFrom("tease_bed", TEASE.toBed)));            // she leads you to bed: fade (daily limit applies)
+    S.fadeStay = false;
+    const last = st[st.length - 1]; last[2] = ((last[2] || "") + " fade").trim();
+  }
+  if (a.call) { S.called = { view: S.view, until: now + 20 * MIN }; S.awakeUntil = Math.max(S.awakeUntil, now + 20 * MIN); sayAll(st); addLove(paced(g, now)); save(); return; }
+  if (a.goto) { S.called = { view: a.goto, until: now + 30 * MIN }; }
+  if (a.wake) { S.awakeUntil = now + 15 * MIN; }
+  if (a.kissWake) S.kissWoke = now + 15 * MIN;
+  if (a.clears) S[a.clears] = null;
+  if (a.fade) S.fadeStay = typeof a.fadeStay === "function" ? a.fadeStay(c) : !!a.fadeStay;   // stays in this room afterwards
+  if (a.fade && a.lead) {          // the lead-up plays out before the fade
+    const lead = typeof a.lead === "function" ? a.lead(c) : a.lead;
+    if (lead) st.push(...steps(pickFrom("lead_" + a.id + (typeof a.lead === "function" ? "_" + lead.length : ""), lead, c)));   // a bag per lead list
+  }
+  if (a.fade) { const last = st[st.length - 1]; last[2] = ((last[2] || "") + " fade").trim(); logToday("fade"); logToday("fade_" + a.id); }
+  if (a.gift) { logToday("gift_" + a.id); S.giftAt = S.giftAt || {}; S.giftAt[a.id] = now; if (a.id === "flowers") S.vaseKind = S.flowerKind; }
+  if (keepsBack(a, c)) turnedUntil = 0; else turnRound(now, a, c);
+  sayAll(st);
+  addLove(paced(g, now));
+  save();
+}
+// v4 (person, 12 Dec): beats that tie a line to what she's doing and to her day:
+//  SETDOWN: she puts down what she was busy with first (touches, gifts, activities while she's busy);
+//  FADE_PREP: before a fade-to-black she always sees to the stove / her sewing / the sink;
+//  TODAY_LINES: now and then she brings up something from earlier today (once per thing per day);
+//  DAY_RECAP: "Ask about her day" opens with what actually happened today.
+function contextBeats(a, c, st, now) {
+  const N = "";
+  const t = todayLog(now);
+  if (a.fade && FADE_PREP[c.act]) st.unshift(...steps(pickFrom("prep_" + c.act, FADE_PREP[c.act], c)));
+  else if (!a.fade && ["touch", "give", "act"].includes(a.b) && c.busy && SETDOWN[c.act] && Math.random() < 0.55 && !a.keepBack)
+    st.unshift(...steps(pickFrom("setdown_" + c.act, SETDOWN[c.act], c)));
+  if (a.id === "day" && !t.said.recap) {
+    const evs = Object.keys(t.ev).filter(k => DAY_RECAP[k]);
+    if (evs.length) { t.said.recap = 1; const k = rnd(evs); st.unshift(...steps(pickFrom("recap_" + k, DAY_RECAP[k], c))); }
+  }
+  if (["talk", "touch"].includes(a.b) && !a.fade && !a.menu && Math.random() < 0.3) {
+    const evs = Object.keys(t.ev).filter(k => TODAY_LINES[k] && !t.said[k]);
+    for (const k of evs) {
+      const pool = poolOf(TODAY_LINES[k], c.tier).filter(([, l]) => fits(l, c));
+      if (!pool.length) continue;
+      t.said[k] = 1; st.push(...steps(drawLine("@today_" + k, pool))); break;
+    }
+  }
+}
+function turnRound(now, a, c) {
+  if (a && c && keepsBack(a, c)) return;
+  if (vis && vis.mode === "idle" && spotOf(vis.view, vis.spot).view === "back") turnedUntil = now + 12000;
+}
+function openOutfits(c) {
+  const night = c.min >= H(20) || c.min < H(6, 30);
+  const items = Object.entries(OUTFITS).filter(([id, o]) => id !== (vis && vis.outfit) && (!o.night || night || c.tier >= 2) && !o.lg)
+    .map(([id, o]) => ({ label: o.name, fn: now => {
+      const line = OUTFITS[id].night && !night ? pickFrom("change_nightie", CHANGE_LINES.nightieDay) : pickFrom("change_go", CHANGE_LINES.go);
+      const back = pickFrom("change_back_" + (OUTFITS[id].night ? "night" : "day"), CHANGE_LINES.back[OUTFITS[id].night ? "night" : "day"]);
+      changeInto(id, now, line, back);
+    } }));
+  menu = { title: "Change into...", items, page: 0 };
+}
+// lingerie outfits need something to wear: any set for "lingerie", the chemise or the robe itself for those
+function outfitOwned(id, o) {
+  if (!o.lg) return true;
+  const L = lgState();
+  if (!L.owned.length) return false;
+  return !o.needs || L.negs.includes(o.needs);
+}
+// she says `line`, slips out to change (walks off toward you) and comes back in `id`, saying `back`
+function changeInto(id, now, line, back, until, then) {     // then(): runs once she's out of sight (e.g. swap her underwear)
+  menu = null; dlg.queue = []; dlg.cur = null;
+  sayAll(steps(line)); addLove(paced(1, now)); S.seen.change = 1;
+  const req = t => ({ oid: id, until: until ? t + until : nextBlock(t) });
+  if (vis && vis.mode === "idle") {
+    const sp = spotOf(vis.view, vis.spot);
+    const start = sp.mattress !== undefined ? spotOf("bedroom_bed", "stand") : sp;
+    poseOverride = null; turnedUntil = 0;
+    vis = { view: vis.view, outfit: vis.outfit, mode: "out", x: start.x, feet: Math.max(start.feet, 200), why: "going to change",
+      after: t => { if (then) then(); if (until !== -1) S.outfitReq = req(t); pendingArrive = n => { if (back) sayAll(steps(back)); burst("spark", 8, n, 60); }; save(); } };
+  } else { if (then) then(); if (until !== -1) S.outfitReq = req(now); }
+  save();
+}
+
+// ---------------------------------------------------------------- lingerie (8 Dec): gifts that become her underwear
+function lgState() {
+  if (!S.lg) S.lg = { owned: [], wearing: null, garters: [], garter: null, negs: [] };
+  return S.lg;
+}
+// the patches laid over a sprite: her set (her underwear layer), then garter + negligee on the lingerie outfits
+function lgPatches(outfit, key) {
+  const L = lgState(), out = [];
+  if (!man.lg) return out;
+  if (L.wearing) { const p = man.lg[key + "|" + L.wearing]; if (p) out.push(p); }
+  const o = OUTFITS[outfit];
+  if (L.garter && !(o && o.lg)) { const g = man.lg[key + "|g" + L.garter]; if (g) out.push(g); }   // stockings under her clothes
+  if (o && o.lg && L.wearing) {
+    const gn = L.garter && o.neg && man.lg[key + "|" + L.wearing + "|g" + L.garter + "|n" + o.neg];
+    if (gn) { out.push(gn); return out; }        // v4: one patch, stockings + belt seen through the sheer cloth
+    if (L.garter) { const g = man.lg[key + "|" + L.wearing + "|g" + L.garter]; if (g) out.push(g); }
+    if (o.neg) { const n = man.lg[key + "|" + L.wearing + "|n" + o.neg]; if (n) out.push(n); }
+  }
+  return out;
+}
+// v4 (person, 12 Dec): every change of what she has on (a new set, stockings on or off, a set under her clothes,
+// slipping into lingerie) happens the same way: she says she'll go change, walks out of sight, changes, and comes
+// back wearing it. Nothing changes on her while you watch. Lines: LINGERIE (data.js).
+function changeUnder(now, line, back, then, outfit) {         // keep (or put on) her clothes; change what's underneath
+  const cur = vis ? vis.outfit : plan(now).outfit;
+  const keep = S.outfitReq && now < S.outfitReq.until ? S.outfitReq.until - now : 0;
+  changeInto(outfit || cur, now, line, back, outfit ? 0 : (keep || -1), then);     // -1: she stays on her own schedule
+}
+function openLingerieShop(c) {
+  const L = lgState();
+  const items = [];
+  for (const [id, it] of Object.entries(LINGERIE.sets)) if (!L.owned.includes(id)) items.push({ id, kind: "set", it });
+  for (const [id, it] of Object.entries(LINGERIE.garters)) if (!L.garters.includes(id)) items.push({ id, kind: "garter", it });
+  if (L.owned.length) for (const [id, it] of Object.entries(LINGERIE.negs)) if (!L.negs.includes(id)) items.push({ id, kind: "neg", it });   // a negligee needs a set to go under it
+  menu = { title: "Lingerie...", page: 0, items: items.map(({ id, kind, it }) => ({
+    label: it.name, price: it.cost, dim: S.money < it.cost, isNew: true,
+    fn: now => {
+      if (S.money < it.cost) { menu = null; say(null, `You need ${money(it.cost)}. You have ${money(S.money)}.`, ""); return; }
+      S.money -= it.cost; S.gifts["lg_" + id] = 1; (S.giftWhen || (S.giftWhen = {}))["lg_" + id] = now; addMemory(`My husband bought me the ${it.name.toLowerCase()}.`, 7, "game"); logToday("lingerie"); logToday("lg_" + kind);
+      if (kind === "set") L.owned.push(id);
+      if (kind === "garter") L.garters.push(id);
+      if (kind === "neg") L.negs.push(id);
+      addLove(paced(LINGERIE.love * (1.5 - S.love / 100), now));
+      const c2 = ctxFor(now);
+      const open = pickFrom("lg_open_" + id, it.lines, c2);
+      if (kind === "garter") {          // stockings: on under whatever she's wearing now
+        changeUnder(now, open, pickFrom("lg_back_st", LINGERIE.backStockings, c2), () => { L.garter = id; }, c2.lgOut ? "lingerie" : null);
+      } else {                          // a set (try it on alone for a while), a negligee (over the set she has on)
+        const wear = kind === "neg" ? id : "lingerie";
+        changeInto(wear, now, open, pickFrom("lg_back", LINGERIE.back, c2), LINGERIE.showMin * MIN, () => {
+          if (kind === "set") L.wearing = id; if (!L.wearing) L.wearing = L.owned[0]; });
+      }
+      save();
+    } })) };
+  if (!items.length) menu.empty = "You've bought her everything!";
+}
+// "Ask her to slip into..." = just lingerie (a set, the chemise, the robe) + stockings on/off
+const lgOnlyLines = id => [[["bashful", `Just my ${LINGERIE.sets[id].short}? Nothing else?`], ["bashful", "Give me a minute to change.", "hearts2"]],
+                           [["bashful", "Only that? Around the house?"], ["down", "...Alright. For you. Let me go put it on.", "hearts3"]],
+                           [["bashful", "I was hoping you'd ask."], ["down", "Don't go anywhere. I'll go change.", "hearts3"]]];
+function garterItems(L, c) {
+  return L.garters.map(id => ({ label: (L.garter === id ? "Take off: " : "Put on: ") + LINGERIE.garters[id].short, fn: now => {
+    menu = null; const on = L.garter !== id;
+    changeUnder(now, pickFrom(on ? "lg_gon" : "lg_goff", on ? LINGERIE.garterOn : LINGERIE.garterOff, c),
+      pickFrom(on ? "lg_back_st" : "lg_back_bare", on ? LINGERIE.backStockings : LINGERIE.backBare, c), () => { L.garter = on ? id : null; });
+    addLove(paced(1, now)); save(); } }));
+}
+function openSlipMenu(c) {
+  const L = lgState(), items = [];
+  // in bed she gets up first (lingerie is never worn in bed): she stands by the bed for half an hour
+  const up = now => { if (c.inBed) { S.fadeBed = null; S.called = { view: S.view, until: now + 30 * MIN }; S.awakeUntil = Math.max(S.awakeUntil, now + 30 * MIN); } };
+  const cur = vis && vis.outfit;
+  for (const id of L.owned) if (!(cur === "lingerie" && L.wearing === id)) items.push({ label: LINGERIE.sets[id].name, fn: now => {
+    up(now);
+    changeInto("lingerie", now, pickFrom("lg_only", lgOnlyLines(id), c), pickFrom("lg_back", LINGERIE.back, c), 0, () => { L.wearing = id; }); } });
+  for (const nid of L.negs) if (cur !== nid) items.push({ label: OUTFITS[nid].name.replace(/^Her s/, "S"), fn: now => {
+    up(now);
+    changeInto(nid, now, pickFrom("lg_neg_" + nid, LINGERIE.negs[nid].ask, c), pickFrom("lg_back", LINGERIE.back, c), 0, () => { if (!L.wearing) L.wearing = L.owned[0] || null; }); } });
+  items.push(...garterItems(L, c));
+  menu = { title: "Slip into...", items, page: 0 };
+  if (!items.length) menu.empty = L.owned.length ? "She's already wearing it." : "Buy her a set first (Give).";
+}
+function openWearMenu(c) {
+  const L = lgState(), items = [];
+  const inLg = (OUTFITS[vis && vis.outfit] || {}).lg;
+  const pick = (id, lines) => now => {
+    menu = null;
+    if (inLg) {                       // she's in just her lingerie: she gets dressed again, with this underneath
+      const keep = S.outfitReq; S.outfitReq = null; const o = plan(now).outfit; S.outfitReq = keep;
+      changeInto(OUTFITS[o].lg ? "housedress" : o, now, pickFrom("lg_wear", lines, c), pickFrom("lg_back_under", LINGERIE.backUnder, c), 0, () => { L.wearing = id; });
+    } else changeUnder(now, pickFrom("lg_wear", lines, c), pickFrom("lg_back_under", LINGERIE.backUnder, c), () => { L.wearing = id; });
+    addLove(paced(1, now)); save();
+  };
+  for (const id of L.owned) if (id !== L.wearing || inLg) items.push({ label: LINGERIE.sets[id].name, fn: pick(id, LINGERIE.wear) });
+  if (L.wearing || inLg) items.push({ label: "Her everyday underthings", fn: pick(null, LINGERIE.plain) });
+  items.push(...garterItems(L, c));
+  menu = { title: "Wear underneath...", items, page: 0 };
+}
+let pendingArrive = null;
+function burst(kind, n, now, gap) {
+  const d = juneDraw(now); if (!d) return;
+  const cx = d.tx + d.s.size[0] / 2, top = d.ty + d.s.o[1];
+  for (let i = 0; i < n; i++) {
+    const p = { kind, t0: now + i * gap, life: 1400, x: cx - 4 + (Math.random() * 26 - 13), y: top + 6 + Math.random() * 6, vx: Math.random() * 0.01 - 0.005, vy: 0.03 };
+    if (kind === "spark") { p.x = d.tx + d.s.o[0] + Math.random() * d.s.r[3]; p.y = top + Math.random() * d.s.r[4] * 0.8; p.life = 700; p.vy = 0.005; }
+    if (kind === "bang") { p.x = cx + 10; p.y = top - 4; p.life = 1100; p.vy = 0.004; p.vx = 0; }
+    if (kind === "dots") { parts = parts.filter(h => h.kind !== "dots"); p.x = cx + 10; p.y = top - 4; p.life = 1100; p.vy = 0; p.vx = 0; }   // never more than one "..."
+    if (kind === "z") { p.x = d.tx + 30; p.y = d.ty + 10; p.vx = 0.006; p.vy = 0.012; p.life = 2200; }
+    parts.push(p);
+  }
+}
+function dayOf(t) { const d = juneDate(t - 4 * HOUR); return d.toDateString(); }   // her day turns over at 4 AM
+function fadeBlocked(now) {
+  const f = (S.fades || []).filter(t => t <= now);
+  if (f.length && now - Math.max(...f) < FADE_LIMIT.gapH * HOUR) return "soon";
+  if (f.filter(t => dayOf(t) === dayOf(now)).length >= FADE_LIMIT.perDay) return "day";
+  return null;
+}
+function freshenUp(now) {             // she slips out to tidy herself up and comes back looking like herself
+  if (!vis || vis.mode !== "idle") { poseOverride = null; return; }
+  const st = poseOverride && poseOverride.x !== undefined ? { x: poseOverride.x, feet: poseOverride.feet } : spotOf(vis.view, "stand");
+  poseOverride = null; turnedUntil = 0;
+  S.called = { view: S.view, until: now + 25 * MIN };
+  vis = { view: vis.view, outfit: vis.outfit, mode: "out", x: st.x, feet: Math.max(st.feet, 200), mussed: true, why: "slipping out to freshen up",
+    after: t => { S.awayUntil = t + 15000; S.awayWhy = "stepped out to freshen up"; pendingArrive = n => { sayAll(steps(pickFrom("freshen_back", FRESHEN.back))); burst("spark", 8, n, 60); }; save(); } };
+}
+function startFade(now) { if (!fade) fade = { t0: now, done: false }; }
+function fadeMid(now) {
+  S.rummy = null;                      // a strip rummy game ends with the fade
+  if (S.fadeStay) {                    // a scene outside the bedroom: afterwards she's still right here with you
+    S.fadeStay = false;
+    S.fades = (S.fades || []).filter(t => now - t < 3 * 24 * HOUR).concat([now]);
+    S.called = { view: S.view, until: now + 20 * MIN }; S.awakeUntil = Math.max(S.awakeUntil, now + 20 * MIN);
+    dlg.queue = []; dlg.cur = null; poseOverride = null; turnedUntil = 0; fx = {};
+    if (vis) {                         // she fades back in dishevelled (A: dressed again, B: dress still off her shoulders)
+      const look = (!OUTFITS[vis.outfit].night && Math.random() < 0.5) ? "after_B" : "after_A";
+      const st = spotOf(vis.view, "stand");
+      vis.mode = "idle"; vis.spot = "stand"; vis.act = "called";
+      const so = OUTFITS[vis.outfit].lg ? "lingerie" : vis.outfit;
+      if (man.sprites[spriteKey(so, "front", look)])
+        poseOverride = { pose: look, dir: "front", x: st.x, feet: st.feet, force: true, keep: true, until: now + 30 * MIN };
+      S.afterLook = look;
+    }
+    const c = ctxFor(now);
+    sayAll(steps(pickFrom("afterglow_stay", AFTERGLOW_STAY, c)));
+    sayAll(steps(pickFrom(S.afterLook === "after_B" ? "freshen_goB" : "freshen_go", S.afterLook === "after_B" ? FRESHEN.goB : FRESHEN.go, c)));
+    burst("heart", 4, now, 200);
+    save(); return;
+  }
+  S.fadeBed = { until: now + 30 * MIN };
+  S.fades = (S.fades || []).filter(t => now - t < 3 * 24 * HOUR).concat([now]);
+  const { dom } = juneInfo(now);
+  const night = (vis && OUTFITS[vis.outfit].night) ? vis.outfit : scheduledOutfit(0, H(23), dom);
+  S.outfitReq = { oid: night, until: now + 30 * MIN };
+  S.view = "bedroom_bed"; S.called = null;
+  dlg.queue = []; dlg.cur = null; poseOverride = null; turnedUntil = 0; fx = {};
+  S.greeted = "bedtime|" + juneInfo(now).dom;
+  vis = null; snapJune(now);
+  sayAll(steps(pickFrom("afterglow", AFTERGLOW)));
+  burst("heart", 4, now, 200);
+  save();
+}
+
+// ---------------------------------------------------------------- strip rummy (8 Dec): a card game on the couch
+// Quick 7-card rummy (RUMMY in data.js has the lines and rules text). The game lives in S.rummy (saved):
+// deck, pile (top = last), you, her (card ids 0-51: rank = id % 13, A low; suit = id / 13: spade heart diamond club),
+// phase deal | you_draw | you_discard | her | between | final, off = her pieces taken off, youOff = yours.
+// Her sprite: rummyLook() picks june_rummy's cards_k / lingerie cards / bare sprite + her lingerie patches.
+const PIPS = [["00100", "01110", "11111", "00100", "01110"], ["01010", "11111", "11111", "01110", "00100"],
+              ["00100", "01110", "11111", "01110", "00100"], ["00100", "01110", "10101", "11111", "00100"]];
+const RANKS = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"];
+const CARD_RED = "#c8324a";
+const rk = c => c % 13, su = c => Math.floor(c / 13), cval = c => Math.min(10, rk(c) + 1);
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function meldsOf(hand) {               // every set (3-4 of a rank) and run (3+ in a row, one suit) in a hand
+  const out = [], byR = {};
+  for (const c of hand) (byR[rk(c)] = byR[rk(c)] || []).push(c);
+  for (const g of Object.values(byR)) if (g.length >= 3) { out.push(g.slice()); if (g.length === 4) for (let i = 0; i < 4; i++) out.push(g.filter((_, j) => j !== i)); }
+  for (let s = 0; s < 4; s++) {
+    const have = new Set(hand.filter(c => su(c) === s).map(rk));
+    for (let a = 0; a < 13; a++) for (let b = a + 2; b < 13; b++) {
+      let ok = true; for (let r = a; r <= b; r++) if (!have.has(r)) { ok = false; break; }
+      if (!ok) break;
+      const m = []; for (let r = a; r <= b; r++) m.push(s * 13 + r); out.push(m);
+    }
+  }
+  return out;
+}
+function bestMelds(hand) {             // the most cards in melds (then the least deadwood): {used, groups, dead}
+  const ms = meldsOf(hand);
+  let best = { used: [], groups: [], dead: hand.reduce((t, c) => t + cval(c), 0) };
+  const go = (i, used, groups) => {
+    const dead = hand.filter(c => !used.has(c)).reduce((t, c) => t + cval(c), 0);
+    if (used.size > best.used.length || (used.size === best.used.length && dead < best.dead)) best = { used: [...used], groups: groups.map(g => g.slice()), dead };
+    for (let j = i; j < ms.length; j++) {
+      if (ms[j].some(c => used.has(c))) continue;
+      ms[j].forEach(c => used.add(c)); groups.push(ms[j]);
+      go(j + 1, used, groups);
+      groups.pop(); ms[j].forEach(c => used.delete(c));
+    }
+  };
+  go(0, new Set(), []);
+  return best;
+}
+const goesOut = h => h.length === 7 && bestMelds(h).used.length === 7;
+function handScore(h) {                // how good a hand is (her brain): melds, then near-melds, then low deadwood
+  const b = bestMelds(h), loose = h.filter(c => !b.used.includes(c));
+  let pot = 0;
+  for (let i = 0; i < loose.length; i++) for (let j = i + 1; j < loose.length; j++) {
+    const a = loose[i], c = loose[j];
+    if (rk(a) === rk(c)) pot += 6; else if (su(a) === su(c) && Math.abs(rk(a) - rk(c)) <= 2) pot += 4;
+  }
+  return b.used.length * 30 + pot - b.dead * 0.5;
+}
+function bestDiscard(h, keep) {
+  let best = null, bs = -1e9;
+  for (const c of h) { if (c === keep) continue; const sc = handScore(h.filter(x => x !== c)); if (sc > bs) { bs = sc; best = c; } }
+  return [best, bs];
+}
+function drawDeck(R) {
+  if (!R.deck.length) { const top = R.pile.pop(); R.deck = shuffle(R.pile); R.pile = [top]; }
+  return R.deck.pop();
+}
+// what she can take off, in order (june_rummy.STRIP, stockings just before the dress)
+function herPieces(outfit) {
+  const L = lgState(), o = OUTFITS[outfit] || {};
+  if (o.lg) { const p = []; if (o.neg) p.push(outfit); if (L.garter && L.wearing) p.push("stockings"); return p; }
+  const p = ((man.rummy && man.rummy.strip[outfit]) || ["dress"]).slice();
+  if (L.garter) p.splice(p.length - 1, 0, "stockings");
+  return p;
+}
+function startRummy(now, st) {
+  const outfit = plan(now).outfit;
+  S.rummy = { until: now + RUMMY.minutes * MIN, outfit, pieces: herPieces(outfit), off: [], youOff: 0, first: "her",
+    phase: "deal", you: [], her: [], deck: [], pile: [], hands: 0 };
+  S.called = null; S.fadeBed = null; S.awakeUntil = Math.max(S.awakeUntil, now + RUMMY.minutes * MIN);
+  goTo("living_couch");
+  dlg.queue = []; dlg.cur = null;
+  sayAll(st);
+  if (!S.seen.rummyHow) { S.seen.rummyHow = 1; RUMMY.how.forEach(t => say(null, t, "")); }
+  save();
+}
+const rummyOn = () => !!(S.rummy && vis && vis.mode === "idle" && vis.act === "rummy" && vis.view === S.view);
+function rummyBubble(line, now) {
+  const st = steps(line)[0];
+  S.rummy.bubble = { t: st[1], until: now + 2400 };
+  if (st[0]) { dlg.face = st[0]; dlg.faceUntil = now + 2600; }
+}
+function dealHand(now) {
+  const R = S.rummy;
+  if (R.pending) { R.off.push(R.pending); R.pending = null; }
+  R.deck = shuffle([...Array(52).keys()]); R.you = R.deck.splice(0, 7); R.her = R.deck.splice(0, 7); R.pile = [R.deck.pop()];
+  R.first = R.first === "you" ? "her" : "you";
+  R.phase = R.first === "you" ? "you_draw" : "her";
+  R.sel = null; R.took = null; R.drew = null; R.t = now + 1300; R.hs = 0; R.hands++;
+  if (R.hands > 1) rummyBubble(pickFrom("rummy_deal", RUMMY.deal), now);
+  save();
+}
+function bareOK(now) { return stageOf(S.love).tier >= 3 && ((S.dev && S.dev.unlimited) || !fadeBlocked(now)); }
+function fillPiece(st, piece) {
+  const P = piece.charAt(0).toUpperCase() + piece.slice(1);
+  return st.map(b => { b[1] = b[1].replace(/\{piece\}/g, piece).replace(/\{Piece\}/g, P); return b; });
+}
+function rummyHandOver(winner, now) {
+  const R = S.rummy; if (!R) return;
+  R.phase = "between"; R.sel = null; R.bubble = null;
+  addLove(paced(1, now));
+  if (winner === "you") {
+    say(null, rnd(RUMMY.youWinHand), "");
+    if (R.off.length < R.pieces.length) {
+      const piece = R.pieces[R.off.length]; R.pending = piece;
+      sayAll(steps(pickFrom("rummy_" + piece, RUMMY.herLoses[piece] || RUMMY.herLoses.dress)));
+    } else if (bareOK(now)) { R.phase = "final"; S.fadeStay = true; sayAll(steps(pickFrom("rummy_bare", RUMMY.bare))); }
+    else { R.phase = "final"; sayAll(steps(pickFrom("rummy_stop", RUMMY.stop))); }
+  } else {
+    say(null, rnd(RUMMY.herWinHand), "");
+    R.youOff++;
+    if (R.youOff >= RUMMY.yourPieces.length) { R.phase = "final"; sayAll(steps(pickFrom("rummy_youout", RUMMY.youOut))); }
+    else sayAll(fillPiece(steps(pickFrom("rummy_youlose", RUMMY.youLose)), RUMMY.yourPieces[R.youOff - 1]));
+  }
+  save();
+}
+function rummyFx(name, now) {
+  const R = S.rummy; if (!R) return;
+  if (name === "strip" && R.pending) { R.off.push(R.pending); R.pending = null; burst("spark", 8, now, 60); }
+  if (name === "bare") R.bare = true;
+  if (name === "rummyend") S.rummy = null;
+  save();
+}
+function rummyTick(now) {
+  const R = S.rummy; if (!R) return;
+  if (now >= R.until && R.phase !== "final") { S.rummy = null; return; }
+  if (!rummyOn() || dlg.cur || dlg.queue.length) return;
+  if (R.phase === "deal" || R.phase === "between") { dealHand(now); return; }
+  if (R.phase !== "her" || now < R.t) return;
+  const smart = Math.random() < RUMMY.herSkill;
+  if (R.hs === 0) {                    // she draws: the top of the pile if it helps her, else the deck
+    const top = R.pile[R.pile.length - 1];
+    const take = smart ? bestDiscard([...R.her, top], top)[1] > handScore(R.her) + 3 : Math.random() < 0.25;
+    if (take) { R.her.push(R.pile.pop()); R.took = top; rummyBubble(["flirty", rnd(RUMMY.bubble.take)], now); }
+    else { R.her.push(drawDeck(R)); R.took = null; rummyBubble([null, rnd(Math.random() < 0.5 ? RUMMY.bubble.think : RUMMY.bubble.draw)], now); }
+    R.hs = 1; R.t = now + 1300; return;
+  }
+  let c = R.her.find(x => x !== R.took && goesOut(R.her.filter(y => y !== x)));     // she never misses going out
+  if (c === undefined) {
+    if (smart) c = bestDiscard(R.her, R.took)[0];
+    else { const used = bestMelds(R.her).used; const loose = R.her.filter(x => !used.includes(x) && x !== R.took); c = rnd(loose.length ? loose : R.her.filter(x => x !== R.took)); }
+  }
+  R.her = R.her.filter(x => x !== c); R.pile.push(c); R.hs = 0; R.took = null;
+  if (goesOut(R.her)) { rummyHandOver("her", now); return; }
+  R.phase = "you_draw";
+  if (Math.random() < 0.3) rummyBubble([null, rnd(R.off.length >= R.pieces.length - 1 ? RUMMY.bubble.nervous : RUMMY.bubble.yourTurn)], now);
+  save();
+}
+// your hand, laid out: melds first (grouped), then the loose cards by suit and rank
+function arranged(h) {
+  const b = bestMelds(h), groups = b.groups.map(g => g.slice().sort((x, y) => rk(x) - rk(y)));
+  const loose = h.filter(c => !b.used.includes(c)).sort((x, y) => su(x) - su(y) || rk(x) - rk(y));
+  return { groups, loose, used: new Set(b.used) };
+}
+function rummyLook() {                 // which sprite + lingerie patches show what she has taken off
+  const R = S.rummy, L = lgState(), o = vis.outfit, O = OUTFITS[o] || {}, off = R.off, set = L.wearing, pats = [];
+  const push = k => { const p = man.lg && man.lg[k]; if (p) pats.push(p); };
+  const hose = L.garter && !off.includes("stockings") ? "g" + L.garter : null;
+  if (R.bare) { const key = "lingerie|front|bare"; if (set) push(key + "|" + set); return { key, pats }; }
+  const last = R.pieces[R.pieces.length - 1];
+  if (O.lg || (["dress", "nightie"].includes(last) && off.includes(last))) {
+    const key = "lingerie|front|cards";
+    if (set) { push(key + "|" + set); if (hose) push(key + "|" + set + "|" + hose); if (O.neg && !off.includes(o)) push(key + "|" + set + "|n" + O.neg); }
+    else if (hose) push(key + "|" + hose);
+    return { key, pats };
+  }
+  const strip = man.rummy.strip[o] || [];
+  const k = off.filter(p => strip.includes(p)).length;
+  const key = `${o}|front|cards_${Math.min(k, Math.max(0, strip.length - 1))}`;
+  if (set) push(key + "|" + set);
+  if (hose) push(key + "|" + hose);
+  return { key, pats };
+}
+function rummyProps() {                // her shoes on the rug, the rest folded on the couch beside her
+  if (!S.rummy || !man.rummy || !vis || vis.act !== "rummy" || vis.view !== S.view || vis.mode !== "idle") return;
+  let y = man.rummy.pile_at[1];
+  for (const piece of S.rummy.off) {
+    const p = man.rummy.props[vis.outfit + "|" + piece]; if (!p) continue;
+    if (p.where === "floor") blit(p.r, man.rummy.shoes_at[0], man.rummy.shoes_at[1]);
+    else { y -= p.r[4] - 1; blit(p.r, man.rummy.pile_at[0] + Math.floor((15 - p.r[3]) / 2), y); }
+  }
+}
+function pip(g, x, y, c, k = 1) { for (let r = 0; r < 5; r++) for (let q = 0; q < 5; q++) if (g[r][q] === "1") rect(x + q * k, y + r * k, k, k, c); }
+function cardFace(c, x, y, line = INK) {
+  box(x, y, 20, 28, "#fffdf6", line);
+  const col = su(c) === 1 || su(c) === 2 ? CARD_RED : INK;
+  text(RANKS[rk(c)], x + 3, y + 3, col);
+  pip(PIPS[su(c)], x + 3, y + 13, col);
+  pip(PIPS[su(c)], x + 9, y + 15, col, 2);
+}
+function cardBack(x, y) {
+  box(x, y, 20, 28, "#fffdf6");
+  for (let r = 0; r < 22; r++) for (let q = 0; q < 14; q++) rect(x + 3 + q, y + 3 + r, 1, 1, (q + r) % 4 < 2 ? "#c44462" : "#9a2a48");
+}
+function rummyUI(now) {                // the card table: deck, pile, your hand (in the dialogue band)
+  const R = S.rummy;
+  rect(0, BOX, W, HGT - BOX, CREAM); rect(0, BOX, W, 1, INK);
+  const y0 = BOX + 4, mine = R.phase === "you_draw";
+  if (R.deck.length) cardBack(4, y0); else box(4, y0, 20, 28, CREAM, "#b8a49a");
+  if (mine) rect(4, y0 + 29, 20, 2, PINK);
+  hits.push({ x: 2, y: y0 - 2, w: 24, h: 34, fn: n => rummyTake("deck", n) });
+  if (R.pile.length) cardFace(R.pile[R.pile.length - 1], 28, y0, mine ? PINK : INK); else box(28, y0, 20, 28, CREAM, "#b8a49a");
+  hits.push({ x: 26, y: y0 - 2, w: 24, h: 34, fn: n => rummyTake("pile", n) });
+  const msg = R.phase === "you_draw" ? "Your turn: take a card from the deck or the pile."
+    : R.phase === "you_discard" ? (R.sel !== null && R.sel !== undefined ? "Tap it again to throw it away." : "Tap a card to throw away.")
+    : R.phase === "her" ? "June's turn..." : "Dealing...";
+  wrap(msg, 120).slice(0, 3).forEach((l, i) => text(l, 54, y0 + 1 + i * 10, R.phase === "her" ? "#8a7066" : INK));
+  const a = arranged(R.you), cards = [];
+  a.groups.forEach((g, gi) => g.forEach((c, i) => cards.push({ c, gap: i === 0 && gi > 0 })));
+  a.loose.forEach((c, i) => cards.push({ c, gap: i === 0 && cards.length > 0 }));
+  const gaps = cards.filter(x => x.gap).length, step = 21, gapW = Math.min(3, Math.floor((W - 4 - cards.length * step + 1) / Math.max(1, gaps)));
+  let x = Math.floor((W - (cards.length * step - 1 + gaps * gapW)) / 2);
+  const hy = BOX + 44;
+  for (const { c, gap } of cards) {
+    if (gap) x += gapW;
+    const sel = R.sel === c, cx = x;
+    cardFace(c, cx, hy - (sel ? 5 : 0), sel ? PINK : INK);
+    if (R.drew === c || R.took === c) rect(cx + 2, hy - (sel ? 5 : 0) - 2, 16, 1, "#f2c94c");
+    if (a.used.has(c)) rect(cx + 8, hy + 30, 4, 2, "#3e9a6a");          // fits a set or run
+    hits.push({ x: cx, y: hy - 6, w: step, h: 40, fn: n => rummyTapCard(c, n) });
+    x += step;
+  }
+}
+function rummyRoom(now) {              // over the room: the score, a Quit button, her speech bubble
+  const R = S.rummy; if (!R) return;
+  const sc = `Her: ${R.off.length}  You: ${R.youOff}`;
+  box(W - textW(sc) - 11, 25, textW(sc) + 8, 14, "rgba(248,240,220,0.92)");
+  text(sc, W - textW(sc) - 7, 28);
+  if (R.phase !== "final") {
+    box(W - 36, 41, 33, 14, "#fae296"); text("Quit", W - 32, 44);
+    hits.push({ x: W - 40, y: 38, w: 40, h: 20, fn: () => { R.phase = "final"; dlg.queue = []; sayAll(steps(pickFrom("rummy_quit", RUMMY.quit))); save(); } });
+  }
+  if (R.bubble && now < R.bubble.until && !dlg.cur) {
+    const lines = wrap(R.bubble.t, 110).slice(0, 2), w = Math.max(...lines.map(textW)) + 10, h = lines.length * 10 + 7;
+    const bx = Math.max(3, Math.min(W - w - 3, 75 - Math.floor(w / 2))), by = 60;
+    box(bx, by, w, h, "#fffaf0");
+    rect(73, by + h - 1, 5, 2, "#fffaf0"); rect(74, by + h + 1, 3, 1, INK); rect(73, by + h, 1, 1, INK); rect(77, by + h, 1, 1, INK); rect(75, by + h + 2, 1, 1, INK);
+    lines.forEach((l, i) => text(l, bx + 5, by + 4 + i * 10));
+  }
+}
+function rummyTake(from, now) {
+  const R = S.rummy; if (!R || R.phase !== "you_draw") return;
+  if (from === "pile" && R.pile.length) { const c = R.pile.pop(); R.you.push(c); R.took = c; R.drew = null; }
+  else { const c = drawDeck(R); R.you.push(c); R.drew = c; R.took = null; }
+  R.phase = "you_discard"; R.sel = null; save();
+}
+function rummyTapCard(c, now) {
+  const R = S.rummy; if (!R || R.phase !== "you_discard") return;
+  if (R.sel !== c) { R.sel = c; return; }
+  if (c === R.took) { showToast("You just picked that one up. Throw away a different card.", 2500); R.sel = null; return; }
+  R.you = R.you.filter(x => x !== c); R.pile.push(c); R.sel = null; R.drew = null; R.took = null;
+  if (goesOut(R.you)) { rummyHandOver("you", now); return; }
+  R.phase = "her"; R.t = now + 900; R.hs = 0; save();
+}
+
+// ---------------------------------------------------------------- frame
+function frame(t) {
+  const now = clock();
+  const dt = Math.min(100, t - (lastFrame || t)); lastFrame = t;
+  payUp(now);
+  updateJune(now, dt);
+  if (!dlg.cur && dlg.queue.length) nextLine(now);
+  rummyTick(now); chatTick(now); brainTick(now);
+  if (!JS3 && typeof window !== "undefined") JS3 = window.JuneStage || null;
+  if (JS3) { JS3.tick(); if (now - (stageAheadAt || 0) > 3000) { stageAheadAt = now; stageAhead(now); } }
+  if (chatBusy && !parts.some(h => h.kind === "dots" && now - h.t0 < h.life - 60)) burst("dots", 1, now, 0);   // one steady "..." while she thinks
+  if (dlg.cur) {
+    dlg.shown = Math.min(dlg.cur.t.length, dlg.shown + dt * 0.06);
+    if (dlg.shown >= dlg.cur.t.length && !dlg.doneAt) dlg.doneAt = now;
+    if (dlg.cur.fade && dlg.doneAt && now - dlg.doneAt > 2600 && !fade) { dlg.cur.fade = false; startFade(now); }
+  }
+  if (now < (fx.dance || 0) && Math.random() < dt / 700) burst("note", 1, now, 0);
+  if (vis && vis.mode === "idle" && vis.view === S.view && !plan(now).awake && Math.random() < dt / 1800) burst("z", 1, now, 0);
+  if (now > blinkAt) { blinkUntil = now + 140; blinkAt = now + 2500 + Math.random() * 3500; }
+  if (now - lastSave > 5000) { save(); lastSave = now; }
+  draw(now);
+  requestAnimationFrame(frame);
+}
+
+function draw(now) {
+  hits = [];
+  rect(0, 0, W, HGT, CREAM);
+  const room = man.rooms[S.view];
+  blit(room.bg, 0, 0);
+  giftProps(now);
+  rummyProps();
+  const d = juneDraw(now);
+  if (d) {
+    if ((!d.sp || d.sp.mattress === undefined) && !(poseOverride && poseOverride.noShadow && now < poseOverride.until)) {        // a soft shadow under her feet (none while perched on the counter)
+      ctx.fillStyle = "rgba(60,40,30,0.18)";
+      const fy = Math.round(d.feet + (d.stage ? d.stage.dy : 0));
+      const sx = d.stage ? d.stage.dx : 0;          // phase 8: under her 3D body where it stands
+      ctx.fillRect(Math.round(d.tx + sx + d.s.size[0] / 2 - 11), fy - 1, 22, 3);
+      ctx.fillRect(Math.round(d.tx + sx + d.s.size[0] / 2 - 8), fy - 2, 16, 1);
+    }
+    const s = d.s;
+    if (d.stage) {
+      const g = d.stage, en = g.en, f0 = en.faces[g.i];
+      let fc = d.face3 || f0; if (fc === "neutral" && d.blink) fc = "blink";
+      if (g.cover) { ctx.save(); ctx.beginPath(); ctx.rect(0, 0, g.cover.x, HGT); ctx.clip(); }
+      JS3.draw(ctx, en, g.i, g.x, g.y, fc);
+      if (g.cover) { ctx.restore(); blit(g.cover.r, g.cover.x, g.cover.y); }
+    } else {
+    blit(s.r, Math.round(d.tx + s.o[0]), Math.round(d.ty + s.o[1]));
+    for (const p of d.lg) blit(p.r, Math.round(d.tx + p.o[0]), Math.round(d.ty + p.o[1]));
+    }
+    if (!d.stage && d.face && man.faces[d.face]) {
+      const f = man.faces[d.face];
+      blit(f.r, Math.round(d.tx + f.o[0] + s.head[0]), Math.round(d.ty + f.o[1] + s.head[1]));
+    }
+    if (d.front) blit(d.front, d.front[5], d.front[6]);
+    if (!rummyOn()) hits.push({ x: d.tx + s.o[0], y: d.ty + s.o[1], w: s.r[3], h: s.r[4], fn: () => { if (!menu) openMenu("talk"); } });
+  }
+  // little effects: hearts, music notes, sparkles, "!", "...", zzz
+  parts = parts.filter(h => now - h.t0 < h.life);
+  for (const h of parts) {
+    const k = now - h.t0; if (k < 0) continue;
+    const x = Math.round(h.x + k * h.vx * 10), y = Math.round(h.y - k * h.vy);
+    const late = k > h.life * 0.7;
+    if (h.kind === "heart") heart(x, y, late ? "#f0b0b8" : PINK);
+    else if (h.kind === "note") note(x, y, late ? "#a8d6c4" : "#3d8c8c");
+    else if (h.kind === "spark") spark(x, y, Math.floor(k / 120) % 2 ? "#fff8d0" : "#f2c94c");
+    else if (h.kind === "bang") { box(x - 2, y - 2, 9, 13, "#fffaf0", PINK); text("!", x, y, PINK); }
+    else if (h.kind === "dots") {                       // the "..." rides along with her as she moves
+      let dx = x, dy = y;
+      if (d) { dx = Math.round(d.tx + d.s.size[0] / 2 + 6); dy = Math.round(d.ty + d.s.o[1] + 2); }
+      box(dx - 3, dy - 2, 21, 11, "#fffaf0"); text("...", dx - 1, dy - 1);
+    }
+    else if (h.kind === "z") text("z", x, y, late ? "#8aa0d0" : "#5a6ab0");
+  }
+  tint(now);
+  // room name + arrows
+  const title = room.title;
+  box(3, 25, textW(title) + 8, 14, "rgba(248,240,220,0.92)");
+  text(title, 7, 28);
+  arrow(2, 186, -1); arrow(W - 16, 186, 1);
+  statusBar(now);
+  thoughtBubble(now, d);
+  if (rummyOn() && !dlg.cur && !dlg.queue.length) { menu = null; rummyUI(now); } else dialogue(now);
+  if (rummyOn()) rummyRoom(now);
+  if (menu) drawMenu(now);
+  if (toast && now < toast.until) {
+    const lines = wrap(toast.t, 160);
+    box(6, 44, 168, lines.length * 11 + 8, "#fff8ec", PINK);
+    lines.forEach((l, i) => text(l, 12, 49 + i * 11, PINK));
+  }
+  drawOverlay(now);
+  if (fade) drawFade(now);
+}
+// v4 (person, 12 Dec): what you buy her shows up around the house (GIFT_PROPS in data.js; art man.props),
+// and she wears the charm bracelet some days (wearsBracelet)
+// the box of chocolates on the side table: a flat red box with a gold ribbon, like the one in her hands (person 19 Dec)
+const CHOC_BOX = [".oooooooooooo.",
+                  "orrrrryyrrrrro",
+                  "orrrrryyrrrrro",
+                  "oyyyyyyyyyyyyo",
+                  "oRRRRRyyRRRRRo",
+                  "oDDDDDYYDDDDDo",
+                  ".oooooooooooo."];
+const CHOC_COLS = { o: "#3a2420", r: "#e86a7a", R: "#c8324a", D: "#9a2238", y: "#f2d470", Y: "#d4aa3a" };
+function pixGrid(g, cols, x, y) { g.forEach((row, j) => { for (let i = 0; i < row.length; i++) if (cols[row[i]]) rect(x + i, y + j, 1, 1, cols[row[i]]); }); }
+function giftProps(now) {
+  if (!man.props) return;
+  for (const g of GIFT_PROPS) {
+    if (g.view !== S.view || !g.show(S, now)) continue;
+    const name = typeof g.art === "function" ? g.art(S) : g.art, r = man.props[name];
+    if (name === "chocbox") { pixGrid(CHOC_BOX, CHOC_COLS, g.x - 1, g.y - CHOC_BOX.length); continue; }   // 19 Dec: the same flat red box she holds
+    if (r) blit(r, g.x, g.y - r[4]);
+  }
+}
+function wearsBracelet(now) {
+  if (!S.gifts || !S.gifts.bracelet || !vis) return false;
+  const { dow, dom } = juneInfo(now), o = vis.outfit;
+  if (OUTFITS[o] && OUTFITS[o].night && !OUTFITS[o].lg) return false;     // not to bed
+  const cl = window.JuneClothes && JuneClothes.OUTFITS ? JuneClothes.OUTFITS[o] : null;
+  if (o.startsWith("sunday") || (cl && cl.gloves)) return false;          // person 19 Dec: not under her white gloves (Sunday dresses)
+  if (OUTFITS[o].lg) return true;                                         // dressed up for you
+  return (hash32(S.seed + "|br|" + dom) % 3) === 0;                         // and now and then on an ordinary day
+}
+function arrow(x, y, dir) {
+  box(x, y, 14, 20, "rgba(248,240,220,0.9)");
+  for (let i = 0; i < 5; i++) {
+    const cx = dir > 0 ? x + 5 + i : x + 9 - i;
+    rect(cx, y + 5 + i, 1, 10 - 2 * i, INK);
+  }
+  hits.push({ x: x - 2, y: y - 8, w: 20, h: 36, fn: () => step(dir) });
+}
+function step(dir) {
+  const o = man.order, i = o.indexOf(S.view);
+  S.view = o[(i + dir + o.length) % o.length];
+  leaveRoom(); snapJune(clock()); save();
+}
+function goTo(view) { S.view = view; leaveRoom(); snapJune(clock()); save(); }
+function leaveRoom() {               // what she was saying stays in the room you left
+  menu = null; turnedUntil = 0; poseOverride = null; vis = null; fx = {}; pendingArrive = null;
+  if (dlg.cur && dlg.cur.who) { dlg.cur = null; dlg.queue = dlg.queue.filter(l => !l.who); }
+}
+
+function tint(now) {
+  const { min } = juneInfo(now);
+  let c = null;
+  if (min >= H(20, 30) || min < H(5, 30)) c = "rgba(70,84,160,0.26)";            // blue night
+  else if (min >= H(17)) c = "rgba(255,176,96,0.16)";                         // golden evening
+  else if (min < H(8)) c = "rgba(255,220,190,0.08)";                          // soft morning
+  if (!c) return;
+  ctx.save(); ctx.globalCompositeOperation = "multiply"; rect(0, 22, W, BOT - 21, c); ctx.restore();
+}
+
+function statusBar(now) {
+  rect(0, 0, W, 22, CREAM); rect(0, 21, W, 1, INK);
+  text(fmtTime(juneDate(now)), 4, 6);
+  const m = money(S.money);
+  text(m, 121 - textW(m), 6, "#3e7a5a");
+  const st = stageOf(S.love);
+  for (let i = 0; i < 5; i++) {
+    const v = S.love - i * 20;
+    heart(124 + i * 8, 7, v >= 10 ? PINK : "#e8d6c8", v >= 10 && v < 20);
+  }
+  hits.push({ x: 122, y: 0, w: 42, h: 22, fn: () => showToast(`Love: ${st.name} (${Math.floor(S.love)} of 100)`, 2500) });
+  // settings gear
+  const gx = 168, gy = 6;
+  rect(gx + 2, gy, 4, 8, INK); rect(gx, gy + 2, 8, 4, INK); rect(gx + 1, gy + 1, 6, 6, INK); rect(gx + 3, gy + 3, 2, 2, CREAM);
+  hits.push({ x: 162, y: 0, w: 18, h: 22, fn: openSettings });
+}
+
+function dialogue(now) {
+  rect(0, BOX, W, HGT - BOX, CREAM); rect(0, BOX, W, 1, INK);
+  box(2, BOX + 2, W - 4, 62, "#fffaf0");
+  const p = plan(now);
+  if (dlg.cur) {
+    if (dlg.cur.who) text(dlg.cur.who, 7, BOX + 6, PINK);
+    const lines = wrap(dlg.cur.t, 166), per = dlg.cur.who ? 4 : 5;      // v4: a box without a name holds 5 lines
+    const pages = Math.ceil(lines.length / per);
+    const pg = Math.min(dlg.page, pages - 1);
+    let left = Math.floor(dlg.shown) - (pg ? lines.slice(0, pg * per).join(" ").length + 1 : 0);
+    const y0 = dlg.cur.who ? BOX + 17 : BOX + 8;
+    lines.slice(pg * per, pg * per + per).forEach((l, i) => {
+      const n = Math.max(0, Math.min(l.length, left)); left -= l.length + 1;
+      text(l.slice(0, n), 7, y0 + i * 11);
+    });
+    if (dlg.shown >= dlg.cur.t.length && Math.floor(now / 400) % 2) rect(W - 11, BOX + 56, 5, 3, PINK);
+    hits.push({ x: 0, y: BOX, w: W, h: 64, fn: () => {
+      if (dlg.shown < dlg.cur.t.length) dlg.shown = dlg.cur.t.length;
+      else if ((dlg.page + 1) * per < lines.length) dlg.page++;
+      else nextLine(clock());
+    } });
+  } else {
+    const here = vis && vis.view === S.view;
+    const where = ROOM_NAMES[man.rooms[p.view].room];
+    const away = !vis && now < (S.awayUntil || 0);            // v4: she stepped out to freshen up (was "June is in <this room>")
+    let t;
+    if (here && vis.mode === "idle") t = `(June is ${p.a.doing}.)`;
+    else if (here && vis.mode === "out") t = vis.why ? `(June is ${vis.why}.)` : p.view === S.view ? "(June is stepping out for a moment.)" : `(June is heading to ${where}.)`;
+    else if (here) t = "(June is on her way.)";
+    else if (away) t = `(June ${S.awayWhy || "stepped out to freshen up"}. She'll be right back.)`;
+    else if (p.view === S.view) t = "(June is on her way.)";
+    else t = `June is in ${where}, ${p.a.doing}. Tap here to go to her.`;
+    wrap(t, 166).slice(0, 5).forEach((l, i) => text(l, 7, BOX + 8 + i * 11, "#8a7066"));
+    if (!here && !away && p.view !== S.view) hits.push({ x: 0, y: BOX, w: W, h: 64, fn: () => goTo(p.view) });
+  }
+  let bx = 2;
+  BTN.forEach(([id, label, col], i) => {
+    const w = textW(label) + 10, x = bx, y = BOX + 66, hh = 16;
+    bx += w + 3;
+    const on = menu && menu.b === id;
+    box(x, y, w, hh, col, on ? PINK : INK);
+    text(label, x + Math.floor((w - textW(label)) / 2), y + 4);
+    hits.push({ x, y: y - 2, w, h: hh + 6, fn: () => openMenu(id) });
+  });
+}
+
+function openMenu(b, old) {
+  if (b === "talk" && !old && chatReady()) { menu = null; openChat(); return; }
+  if (menu && menu.b === b) { menu = null; return; }
+  const now = clock(), c = ctxFor(now);
+  if (dlg.cur) { dlg.queue = []; dlg.cur = null; }
+  const list = available(b, c);
+  const title = BTN.find(x => x[0] === b)[1];
+  if (!list.length) {
+    const p = plan(now);
+    const why = !c.here ? `June is in ${ROOM_NAMES[man.rooms[p.view].room]}.` : !c.awake ? "June is asleep." : "Nothing for that right now.";
+    menu = { b, title, items: [], empty: why, page: 0 }; return;
+  }
+  if (c.here && b === "talk") turnRound(now, null);      // on Talk she turns straight round
+  menu = { b, title, page: 0, items: list.map(a => ({
+    label: a.label, price: a.cost, isNew: a.tier > 0 && !S.seen[a.id], dim: a.cost && S.money < a.cost,
+    fn: n => doAction(a, n) })) };
+}
+function drawMenu(now) {
+  const per = 8, items = menu.items;
+  const pages = Math.max(1, Math.ceil(items.length / per));
+  const shown = items.slice(menu.page * per, menu.page * per + per);
+  const rows = shown.length + (pages > 1 ? 1 : 0) + (menu.empty ? 1 : 0);
+  const h = 16 + rows * 13 + 4, y = BOT - h - 1;
+  box(4, y, W - 8, h, "#fffaf0", INK);
+  text(menu.title, 10, y + 5, PINK);
+  hits.push({ x: 0, y: 22, w: W, h: BOT - 22, fn: () => { menu = null; } });     // tap outside closes
+  if (menu.empty) text(menu.empty.slice(0, 27), 10, y + 19, "#8a7066");
+  shown.forEach((it, i) => {
+    const ry = y + 16 + i * 13;
+    rect(8, ry, W - 16, 12, i % 2 ? "#fff3e4" : "#fffaf0");
+    if (it.isNew) heart(10, ry + 3, PINK);
+    const lab = it.label.length > 22 && it.price ? it.label.slice(0, 21) : it.label.slice(0, 26);
+    text(lab, it.isNew ? 20 : 11, ry + 2, it.dim ? "#b8a49a" : INK);
+    if (it.price) { const p = money(it.price); text(p, W - 12 - textW(p), ry + 2, it.dim ? "#b8a49a" : "#3e7a5a"); }
+    hits.push({ x: 8, y: ry, w: W - 16, h: 12, fn: n => it.fn(n) });
+  });
+  if (pages > 1) {
+    const ry = y + 16 + shown.length * 13;
+    text("More...", 11, ry + 2, PINK);
+    hits.push({ x: 8, y: ry, w: W - 16, h: 12, fn: () => { menu.page = (menu.page + 1) % pages; } });
+  }
+}
+
+function showToast(t, ms) { toast = { t, until: clock() + ms }; }
+
+function drawFade(now) {
+  const k = now - fade.t0;
+  let a = 0;
+  if (k < 2200) a = Math.min(1, k / 900);
+  else if (k < 4200) a = 1;
+  else a = Math.max(0, 1 - (k - 4200) / 900);
+  if (k >= 2200 && !fade.done) { fade.done = true; fadeMid(now); }
+  ctx.fillStyle = `rgba(20,14,16,${a})`; ctx.fillRect(0, 0, W, HGT);
+  if (k > 2400 && k < 4300) text("Later...", W / 2 - textW("Later...") / 2, 150, "#f0b0b8");
+  if (k > 5200) fade = null;
+  hits = [{ x: 0, y: 0, w: W, h: HGT, fn: () => {} }];        // no taps during the fade
+}
+
+// ---------------------------------------------------------------- input
+function onTap(e) {
+  e.preventDefault(); lastInputAt = Date.now();
+  const r = cv.getBoundingClientRect();
+  const x = (e.clientX - r.left) * W / r.width, y = (e.clientY - r.top) * HGT / r.height;
+  for (let i = hits.length - 1; i >= 0; i--) {
+    const h = hits[i];
+    if (x >= h.x && x < h.x + h.w && y >= h.y && y < h.y + h.h) { h.fn(clock()); return; }
+  }
+  if (dlg.cur) nextLine(clock());
+}
+
+// crisp integer scaling in device pixels
+function resize() {
+  const dpr = window.devicePixelRatio || 1;
+  const pad = 0;
+  const aw = (innerWidth - pad) * dpr, ah = (innerHeight - pad) * dpr;
+  let k = Math.floor(Math.min(aw / W, ah / HGT));
+  if (k < 1) k = Math.min(aw / W, ah / HGT);
+  cv.style.width = (W * k / dpr) + "px"; cv.style.height = (HGT * k / dpr) + "px";
+}
+
+// ---------------------------------------------------------------- settings (plain HTML panel)
+function setupSettings() {
+  const $ = id => document.getElementById(id);
+  $("close").onclick = () => { $("settings").hidden = true; vis = null; snapJune(clock()); save(); };
+  $("shiftDown").onclick = () => { S.shift = Math.max(-12, S.shift - 1); refresh(); };
+  $("shiftUp").onclick = () => { S.shift = Math.min(14, S.shift + 1); refresh(); };
+  $("backup").onclick = () => {
+    save();
+    const data = JSON.stringify(S);
+    try {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([data], { type: "application/json" }));
+      a.download = `june-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+    } catch (e) {}
+    try { navigator.clipboard.writeText(data).then(() => note("Saved a backup file (and copied the save code).")); }
+    catch (e) { note("Saved a backup file."); }
+  };
+  $("restoreFile").onchange = async ev => {
+    const f = ev.target.files[0]; if (f) restoreFrom(await f.text());
+  };
+  $("restorePaste").onclick = () => restoreFrom($("paste").value);
+  $("reset").onclick = () => { $("reset2").hidden = false; $("reset2").scrollIntoView({ block: "center", behavior: "smooth" }); };
+  $("reset2").onclick = () => {      // 19 Dec: a real fresh start, her saved memories with Claude included (they used to come back)
+    const old = memsArr().map(m => m.id);
+    S = newSave(Date.now());
+    for (const id of old) { if (dbApi && dbUid) dbApi.collection("data/users/" + dbUid).doc(id).delete().catch(() => brain().tomb.push(id)); else brain().tomb.push(id); }
+    vis = null; stg = null; stageLast = null; bodyAsk = null; bodyFace = null; bodyKneel = null; bodyLast = null; bubble = null; poseOverride = null; turnedUntil = 0;
+    dlg.queue = []; dlg.cur = null; menu = null;
+    seedCore(); save();
+    $("reset2").hidden = true; $("settings").hidden = true;
+    arrive(clock()); refresh();
+    if (sampleFn && !(S.enh && S.enh.off)) askName(null);          // who is she married to this time?
+  };
+  function restoreFrom(txt) {
+    try {
+      const s = JSON.parse(txt);
+      if (!s || s.v !== 1 || typeof s.love !== "number") throw 0;
+      S = Object.assign(newSave(Date.now()), s); vis = null; snapJune(clock()); save(); refresh(); note("Restored.");
+    } catch (e) { note("That doesn't look like a June backup."); }
+  }
+  function note(t) { $("note").textContent = t; }
+}
+function refresh() {
+  const $ = id => document.getElementById(id);
+  const st = stageOf(S.love);
+  $("shift").textContent = (S.shift >= 0 ? "+" : "") + S.shift + " hours";
+  $("jtime").textContent = fmtTime(juneDate(clock()));
+  $("stats").textContent = `Love: ${st.name}, ${Math.floor(S.love)} of 100. Money: ${money(S.money)} (pay ${money(PAY_PER_HOUR)} an hour).`;
+  $("reset2").hidden = true;
+  $("body3d").checked = !(S.enh && S.enh.sprites);
+  refreshBrain();
+}
+function setupDev() {
+  const $ = id => document.getElementById(id), all = q => document.querySelectorAll(q);
+  const note = t => { $("dNote").textContent = t; };
+  const reset = () => { vis = null; poseOverride = null; fx = {}; turnedUntil = 0; snapJune(clock()); save(); devRefresh(); };
+  $("openDev").onclick = () => { $("settings").hidden = true; devRefresh(); note(""); $("dev").hidden = false; };
+  $("dClose").onclick = () => { $("dev").hidden = true; reset(); };
+  all("[data-t]").forEach(b => b.onclick = () => { S.debugOffset += +b.dataset.t * MIN; S.lastPay = clock(); reset(); });
+  $("dJumpGo").onclick = () => {
+    const m = +$("dJump").value, cur = juneInfo(clock()).min;
+    S.debugOffset += (m + 2 - cur) * MIN; S.lastPay = clock(); reset(); };
+  $("dReal").onclick = () => { S.debugOffset = 0; S.lastPay = Date.now(); reset(); note("Back on the real clock."); };
+  $("dMoneySet").onclick = () => { S.money = Math.max(0, +$("dMoney").value || 0); reset(); };
+  all("[data-m]").forEach(b => b.onclick = () => { S.money += +b.dataset.m; reset(); });
+  $("dLove").oninput = () => { S.love = +$("dLove").value; S.tier = stageOf(S.love).tier; $("dLoveVal").textContent = S.love + " " + stageOf(S.love).name; };
+  $("dLove").onchange = reset;
+  all("[data-l]").forEach(b => b.onclick = () => { S.love = +b.dataset.l; S.tier = stageOf(S.love).tier; reset(); });
+  $("dPace").onchange = () => { S.dev.pace = $("dPace").value; reset(); };
+  $("dMood").onchange = () => { const k = $("dMood").value; S.mood = k ? { kind: k, left: 3 } : null; S.greeted = ""; reset(); };
+  $("dOutfit").onchange = () => { const o = $("dOutfit").value; S.outfitReq = o ? { oid: o, until: clock() + 24 * HOUR } : null; reset(); };
+  $("dCall").onclick = () => { S.called = { view: $("dRoom").value, until: clock() + 60 * MIN }; S.fadeBed = null; S.awakeUntil = clock() + 60 * MIN; S.view = $("dRoom").value; reset(); note("She's there for an hour."); };
+  $("dRoutine").onclick = () => { S.called = null; S.fadeBed = null; S.outfitReq = null; S.awakeUntil = 0; if (S.brain) { S.brain.cur = null; S.brain.pos = null; } reset(); note("She's back on her schedule."); };
+  $("dWake").onclick = () => { S.awakeUntil = clock() + 60 * MIN; reset(); };
+  $("dInvite").onclick = () => { const now = clock(); S.lastInvite = 0; S.invite = { until: now + INITIATE.minutes * MIN };
+    S.greeted = ""; S.dev.forceInvite = true; const p = plan(now); S.lastInvite = 0;
+    if (!tryInitiate(Object.assign({}, p, { awake: true, busy: false, act: p.act === "asleep" ? "evening" : p.act }))) note("Needs Head over heels.");
+    S.dev.forceInvite = false; reset(); };
+  $("dFirsts").onclick = () => { S.firsts = {}; reset(); note("First-time scenes will play again."); };
+  $("dUses").onclick = () => { S.uses = {}; S.dayGain = 0; S.fades = []; S.lines = {}; reset(); note("Repeat, daily and scene limits and line shuffles cleared."); };
+  $("dSeen").onclick = () => { ACTIONS.forEach(a => S.seen[a.id] = 1); reset(); };
+  all("[data-away]").forEach(b => b.onclick = () => {
+    const ms = +b.dataset.away * HOUR; S.lastSeen = clock() - ms; S.lastPay = clock() - ms; S.greeted = "";
+    arrive(clock()); devRefresh(); note(`Pretended you were away ${b.textContent.slice(5)}.`); });
+  $("dOverlay").onchange = () => { S.dev.overlay = $("dOverlay").checked; save(); };
+  $("dUnlim").onchange = () => { S.dev.unlimited = $("dUnlim").checked; save(); devRefresh(); };
+  $("dOutfit").innerHTML = '<option value="">Her schedule</option>' + Object.entries(OUTFITS).map(([k, o]) => `<option value="${k}">${o.name}</option>`).join("");
+  $("dRoom").innerHTML = man.order.map(v => `<option value="${v}">${man.rooms[v].title}: ${v.split("_")[1] || "table"}</option>`).join("");
+}
+function devRefresh() {
+  const $ = id => document.getElementById(id), now = clock(), p = plan(now), j = juneInfo(now);
+  $("dTime").textContent = fmtTime(j.d);
+  $("dAct").textContent = `${p.act} in ${p.view} (${p.spot}), ${p.awake ? "awake" : "asleep"}`;
+  $("dJump").innerHTML = scheduleFor(j.dow).map(r => `<option value="${r[0]}">${String(Math.floor(r[0] / 60)).padStart(2, "0")}:${String(r[0] % 60).padStart(2, "0")} ${r[2]}</option>`).join("");
+  $("dMoney").value = S.money.toFixed(2);
+  $("dLove").value = Math.round(S.love); $("dLoveVal").textContent = Math.round(S.love) + " " + stageOf(S.love).name;
+  $("dPace").value = S.dev.pace; $("dMood").value = S.mood ? S.mood.kind : "";
+  $("dOutfit").value = S.outfitReq && now < S.outfitReq.until ? S.outfitReq.oid : "";
+  $("dRoom").value = S.view; $("dOverlay").checked = !!S.dev.overlay; $("dUnlim").checked = !!S.dev.unlimited;
+  const fb = fadeBlocked(now), today = (S.fades || []).filter(t => dayOf(t) === dayOf(now)).length;
+  $("dFades").textContent = `${today} of ${FADE_LIMIT.perDay} today` + (fb === "soon" ? ", too soon for another" : fb === "day" ? ", done for today" : "");
+}
+function drawOverlay(now) {
+  if (!S.dev || !S.dev.overlay) return;
+  const p = plan(now);
+  const lines = [`${p.act} ${p.view}/${p.spot}`, `love ${S.love.toFixed(1)} day+${(S.dayGain || 0).toFixed(1)} ${S.dev.pace}`,
+    `${p.outfit} ${vis ? vis.mode : "away"}${S.mood ? " " + S.mood.kind : ""}`, `line ${bagInfo}`,
+    S.brain ? `brain ${S.brain.cur ? S.brain.cur.act + "/" + S.brain.cur.by : "-"} ${brainBusy ? "thinking" : ""} left ${budgetLeft()}` : "brain -"];
+  rect(0, 40, W, lines.length * 9 + 2, "rgba(0,0,0,0.55)");
+  lines.forEach((l, i) => text(l.slice(0, 30), 2, 42 + i * 9, "#ffffff"));
+}
+function openSettings() { refresh(); document.getElementById("note").textContent = ""; document.getElementById("settings").hidden = false; menu = null; }
+
+// ---------------------------------------------------------------- June (Enhanced) phase 1: typed Talk (12 Dec 2026)
+// Talk opens a text box. Claude answers as June through the artifact "sample" capability (the viewer's own plan).
+// Her answer comes back as JSON: spoken beats with a face and a gesture each, plus an optional game action
+// (a touch / interact / talk option that is open right now), an optional outfit change and a small love change.
+// Outside the Claude viewer (or if the person declines) Talk falls back to the old option list.
+let sampleFn = null, chatBusy = false, chatOn = false, chatAbort = null;
+const CHAT_KEEP = 16;                     // messages of recent chat she remembers (longer memory comes in phase 2)
+const CHAT_FACES = ["neutral", "happy", "beaming", "bashful", "pouty", "anxious", "wink", "flirty", "surprised", "kiss", "sleepy", "down", "glow"];
+const CHAT_GESTURES = { none: "", hop: "hop", bounce: "bounce", shake: "shake", sway: "sway", hearts: "hearts3", sparkle: "sparkle", notes: "notes3",
+  dots: "dots", gasp: "gasp", hand_to_mouth: "mouth", hand_to_chest: "chest", pout: "pout", cross_arms: "cross", stamp: "stamp",
+  blow_kiss: "kiss", hug: "hug", jump: "jump", hands_on_hips: "hips", pose: "model", dance: "dance", turn_away: "back" };
+const CHAT_PARTICLES = ["none", "hop", "bounce", "shake", "hearts", "sparkle", "notes", "dots"];     // all she can do lying down
+// talk options that are only words: typed chat replaces them, so they are not offered as actions
+const CHAT_WORDS_ONLY = ["day", "yourday", "cooking", "pretty", "reassure", "joke", "sorry", "letters", "love", "flirt", "home", "plandate",
+  "tease", "whisper", "fantasy", "underneath", "goodnight", "change", "slip", "wear"];
+const chatReady = () => !!sampleFn && !(S.enh && S.enh.off);
+const fillIn = (o, d) => { for (const k in d) if (!(k in o)) o[k] = d[k]; return o; };     // defaults filled in place (callers keep the same object)
+const enh = () => fillIn(S.enh || (S.enh = {}), { name: "", chat: [], off: false });
+
+async function setupChat() {
+  const $ = id => document.getElementById(id);
+  $("chatForm").addEventListener("submit", e => { e.preventDefault(); const m = $("chatIn").value.trim(); if (m) { $("chatIn").value = ""; chatSend(m); } });
+  $("chatOpts").onclick = () => { closeChat(); openMenu("talk", true); };
+  $("chatClose").onclick = () => closeChat();
+  $("chatIn").addEventListener("blur", () => setTimeout(placeChat, 50));
+  $("chatIn").addEventListener("input", () => { lastInputAt = Date.now(); });
+  if (window.visualViewport) { visualViewport.addEventListener("resize", placeChat); visualViewport.addEventListener("scroll", placeChat); }
+  addEventListener("resize", placeChat);
+  $("nameIn").value = enh().name;
+  $("nameIn").addEventListener("change", () => { enh().name = cleanName($("nameIn").value); $("nameIn").value = S.enh.name; save(); });
+  $("chatOff").checked = !!enh().off;
+  $("chatOff").onchange = () => { S.enh.off = $("chatOff").checked; save(); };
+  $("chatClear").onclick = () => { S.enh.chat = []; save(); $("chatClear").textContent = "Cleared"; setTimeout(() => $("chatClear").textContent = "Clear recent chat", 1500); };
+  const saveName = e => { if (e) e.preventDefault(); const n = cleanName($("nameFirst").value);
+    if (!n) { $("nameFirst").focus(); return; }
+    enh().name = n; $("nameIn").value = n; save(); $("namecard").hidden = true;
+    if (nameThen) { const f = nameThen; nameThen = null; f(); } };
+  $("nameForm").addEventListener("submit", saveName);
+  $("nameSave").addEventListener("click", saveName);
+  $("nameLater").onclick = () => { $("namecard").hidden = true; nameThen = null; };
+  // claude.use resolves later (or null outside the Claude viewer): the game runs without it meanwhile
+  for (let i = 0; i < 100 && !(window.claude && window.claude.use); i++) await new Promise(r => setTimeout(r, 200));
+  try { sampleFn = window.claude ? await window.claude.use("sample") : null; } catch (e) { sampleFn = null; }
+  sampleChecked = true;
+  memInit();
+  if (sampleFn && !enh().name && !(S.enh && S.enh.off)) askName(null);        // the very first time: ask before anything else
+  $("chatStatus").textContent = sampleFn ? "Typed chat is on: Claude answers as June." : "Typed chat only works inside the Claude app or claude.ai. Talk shows the old options here.";
+}
+// phase 2: her memories live with Claude (artifact db, the viewer's own private space)
+async function memInit() {
+  try {
+    const u = window.claude ? await window.claude.use("user") : null;
+    dbUid = u ? await u.id() : null;
+    dbApi = dbUid ? await window.claude.use("db") : null;
+  } catch (e) { dbApi = null; }
+  if (dbApi) memLoad();
+  else { const B = brain(); if (!memsArr().length && !B.seeded) seedCore(); fixCore(); save(); }
+}
+// her personality: what the person wrote in Settings > Her personality, else the defaults (data.js PERSONA_DEFAULT)
+function persona() {
+  const P = (S.enh && S.enh.persona) || {}, D = PERSONA_DEFAULT;
+  const txt = (v, d, n) => { v = typeof v === "string" ? chatClean2(v).slice(0, n) : ""; return v.trim() ? v : d; };
+  return { traits: txt(P.traits, D.traits, PERSONA_MAX.traits), short: txt(P.short, D.short, PERSONA_MAX.short),
+    stages: D.stages.map((d, i) => txt(P.stages && P.stages[i], d, PERSONA_MAX.stage)) };
+}
+// plain characters only (keeps line breaks)
+const chatClean2 = t => String(t).replace(/[‘’ʼ]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, ", ").replace(/…/g, "...").replace(/[^\x20-\x7E\n]/g, "");
+function setupPersona() {
+  const $ = id => document.getElementById(id), D = PERSONA_DEFAULT;
+  const fill = () => { const P = (S.enh && S.enh.persona) || {};
+    $("psTraits").value = P.traits || D.traits; $("psShort").value = P.short || D.short;
+    D.stages.forEach((d, i) => { $("psStage" + i).value = (P.stages && P.stages[i]) || d; }); $("psNote").textContent = ""; };
+  $("openPersona").onclick = () => { $("settings").hidden = true; fill(); $("persona").hidden = false; menu = null; };
+  $("psSave").onclick = () => {
+    const v = id => chatClean2($(id).value).trim();
+    const P = { traits: v("psTraits").slice(0, PERSONA_MAX.traits), short: v("psShort").slice(0, PERSONA_MAX.short),
+      stages: D.stages.map((d, i) => v("psStage" + i).slice(0, PERSONA_MAX.stage)) };
+    // only what differs from the defaults is kept, so later default updates still reach the rest
+    const keep = {}; if (P.traits && P.traits !== D.traits) keep.traits = P.traits; if (P.short && P.short !== D.short) keep.short = P.short;
+    if (P.stages.some((t, i) => t && t !== D.stages[i])) keep.stages = P.stages.map((t, i) => t && t !== D.stages[i] ? t : null);
+    enh().persona = Object.keys(keep).length ? keep : undefined; save();
+    $("psNote").textContent = "Saved. She'll be like this from her next reply or thought.";
+  };
+  $("psReset").onclick = () => { enh().persona = undefined; save(); fill(); $("psNote").textContent = "Back to the default personality."; };
+  $("psClose").onclick = () => { $("persona").hidden = true; };
+}
+const cleanName = t => String(t || "").replace(/[^A-Za-z .'-]/g, "").replace(/\s+/g, " ").trim().slice(0, 20);
+
+let nameThen = null;
+function askName(then) {
+  const $ = id => document.getElementById(id);
+  nameThen = then; menu = null; $("nameFirst").value = ""; $("namecard").hidden = false; $("nameFirst").focus();
+}
+function openChat() {
+  const $ = id => document.getElementById(id), c = ctxFor(clock());
+  if (!enh().name) { askName(openChat); return; }
+  if (!c.here) { const p = plan(clock()); menu = { b: "talk", title: "Talk", items: [], empty: `June is in ${ROOM_NAMES[man.rooms[p.view].room]}.`, page: 0 }; return; }
+  turnRound(clock(), null);
+  bodyAhead();
+  chatOn = true; $("chatbar").hidden = false;
+  $("chatIn").placeholder = c.awake ? "Say something to June..." : "Whisper to her (she's asleep)...";
+  placeChat(); $("chatIn").focus();
+}
+function closeChat() {
+  const $ = id => document.getElementById(id);
+  chatOn = false; $("chatbar").hidden = true; $("chatIn").blur();
+}
+// the text box sits just above the dialogue box; with the keyboard up it rides above the keyboard
+function placeChat() {
+  const bar = document.getElementById("chatbar"); if (bar.hidden) return;
+  const r = cv.getBoundingClientRect(), k = r.height / HGT;
+  const vv = window.visualViewport, vh = vv ? vv.height + vv.offsetTop : innerHeight;
+  const want = r.top + BOX * k - bar.offsetHeight;
+  bar.style.left = r.left + "px"; bar.style.width = r.width + "px";
+  bar.style.top = Math.max(vv ? vv.offsetTop : 0, Math.min(want, vh - bar.offsetHeight)) + "px";
+}
+
+// what she knows right now
+function chatActions(c, now) {
+  if (!c.here) return [];
+  const fadeOk = (S.dev && S.dev.unlimited) || !fadeBlocked(now);
+  return ["talk", "touch", "act"].flatMap(b => available(b, c))
+    .filter(a => !CHAT_WORDS_ONLY.includes(a.id) && !a.menu && !a.cost && (!a.fade || fadeOk));
+}
+function chatOutfits(c) {
+  if (!c.awake || c.inBed) return [];
+  const night = c.min >= H(20) || c.min < H(6, 30);
+  return Object.entries(OUTFITS).filter(([id, o]) => id !== (vis && vis.outfit) && (!o.night || night || c.tier >= 2) && (!o.lg || (c.tier >= 2 && outfitOwned(id, o))));
+}
+const fillWords = t => String(t).replace(/\{Flowers\}/g, FLOWER_KINDS[S.flowerKind || "roses"].name).replace(/\{flowers\}/g, FLOWER_KINDS[S.flowerKind || "roses"].name.toLowerCase())
+  .replace(/\{dress\}/g, "dress");
+function giftName(id) {
+  if (id === "flowers") return (S.flowerKind && S.flowerKind !== "roses" ? FLOWER_KINDS[S.flowerKind].name.toLowerCase() : "a bouquet of red and pink roses");
+  const a = ACTIONS.find(x => x.id === id); return a ? a.label.replace(/^A /, "a ").replace(/^([A-Z])(?=[a-z])/, m => m.toLowerCase()) : id;
+}
+function giftMemory(a, st) {
+  const said = st.map(b => b[1]).filter(t => t && !/^\(/.test(t)).map(fillWords).join(" ").replace(/\s+/g, " ").slice(0, 130);
+  return `My husband gave me ${giftName(a.id)}.${said ? ` I said: "${said}"` : ""}`;
+}
+const GIFT_REPEAT_RX = /\b(another|again|the others|collection|every day of the week|getting full|so full|new charm|more)\b/i;
+// where each gift is and what's true about it (so her words match the house)
+const GIFT_FACTS = {
+  note: "kept on your dresser, the newest in your keepsake box",
+  flowers: "red and pink roses; in a vase on the dining table for a few days",
+  chocolates: "a flat red box tied with a gold ribbon; on top of the console radio for a couple of days",
+  ribbon: "pink; on your vanity",
+  record: "kept by the console radio; you have no record player yet, so you can't play them; you hum them instead",
+  perfume: "a pink glass bottle; it sits on your dresser",
+  bracelet: "a bright gold charm bracelet; each later gift is a new charm for it",
+};
+// person 19 Dec: she always knows what he bought or gave her, and never thinks she got it herself
+function giftsText(now) {
+  const G = S.gifts || {}, W2 = S.giftWhen || {}, out = [];
+  const ago = t => { if (!t) return ""; const d = Math.round((new Date(dayOf(now)) - new Date(dayOf(t))) / (24 * HOUR)); return d <= 0 ? ", last today" : d === 1 ? ", last yesterday" : `, last ${d} days ago`; };
+  for (const [id, n] of Object.entries(G)) {
+    if (!n) continue;
+    let name = null;
+    if (/^lg_/.test(id)) { const k = id.slice(3), it = LINGERIE.sets[k] || LINGERIE.garters[k] || LINGERIE.negs[k]; name = it && it.name; }
+    else { const a = ACTIONS.find(x => x.id === id); name = a && a.label; }
+    if (id === "flowers") name = "Roses";
+    let fact = GIFT_FACTS[id] || (/^lg_/.test(id) ? "lingerie; yours to wear" : "");
+    if (id === "bracelet") fact += wearsBracelet(now) ? "; you're wearing it on your left wrist right now" : vis && /^sunday/.test(vis.outfit) ? "; not on today, your white gloves cover your wrists" : "; you're not wearing it today";
+    if (name) out.push(`- ${name}${n > 1 ? ` (${n} times)` : ""}${ago(W2[id])}${fact ? ` (${fact})` : ""}`);
+  }
+  return out.join("\n") || "- nothing yet";
+}
+function voiceSamples(c) {
+  const ids = c.tier >= 2 ? ["flirt", "love", "tease", "day"] : ["day", "flirt", "pretty", "joke"];
+  return ids.map(id => { const a = ACTIONS.find(x => x.id === id); const pool = a ? poolOf(a.lines, c.tier) : []; return pool.length ? lineText(rnd(pool)[1]) : ""; })
+    .filter(Boolean).map(t => "- " + t).join("\n");
+}
+function chatPrompt(msg, c, now, acts, outs) {
+  const p = plan(now), E = enh(), st = stageOf(S.love), oid = vis ? vis.outfit : p.outfit;
+  const fadeWhy = fadeBlocked(now);
+  const today = Object.keys(c.today || {}).map(k => k.replace(/_/g, " ")).join(", ") || "nothing special yet";
+  const hist = E.chat.slice(-CHAT_KEEP).map(m => (m.r === "u" ? E.name : "June") + ": " + m.t).join("\n") || "(nothing yet)";
+  const tierFeel = persona().stages[c.tier];
+  return `You are June, a young 1950s housewife, married to the player. It is ${fmtTime(juneDate(now))} in 1956, in your little house in an American suburb.
+You answer him in character. Write ONLY June's spoken words; the game shows her face and gestures from the fields you pick.
+
+WHO YOU ARE
+${persona().traits.split("\n").map(t => t.trim()).filter(Boolean).map(t => "- " + t.replace(/^-\s*/, "")).join("\n")}
+- How much you love him right now: ${st.name} (${Math.floor(S.love)}/100), ${tierFeel}.${S.mood ? ` He has been away a long time and you feel ${S.mood.kind}.` : ""}
+
+YOUR HUSBAND
+- His name is ${E.name}. Call him ${E.name} or a sweet pet name (darling, honey, dear). Never invent any other name for him.
+
+RIGHT NOW
+- You are in ${ROOM_NAMES[c.room]}, ${p.a.doing}${c.sitting ? ", sitting down" : ""}${c.inBed ? ", in bed" : ""}.${on3D() && bodyNow(c, now) ? `
+- YOUR BODY RIGHT NOW: ${bodyNow(c, now)}. Everything you say must fit this (don't say you're sitting if you're standing, or come over if you're already here).` : ""}${c.awake ? "" : " You are ASLEEP: answer only with a sleepy murmur unless he wakes you (use the wake action)."}
+- Wearing: ${OUTFITS[oid] ? OUTFITS[oid].name : oid}; underneath: ${underWord()}.
+- Gifts from your husband (HE bought or gave you every one of these; you never bought them yourself, and you treasure them):
+${giftsText(now)}
+- Earlier today: ${today}. Fixed times today: ${fixedTimesText(now)}.
+- How you feel: ${needsText()}. Your plan for today: ${planText(now)}.
+- What was on your mind just now: ${((brain().thoughts.slice(-1)[0] || {}).text || "nothing much").replace(/[.!?]+$/, "")}.
+- A fade-to-black love scene right now: ${(S.dev && S.dev.unlimited) || !fadeWhy ? "possible if it fits" : fadeWhy === "soon" ? "NOT possible, it's too soon after the last one; put him off sweetly (later, darling...)" : "NOT possible, you've had enough for today; put him off sweetly (tomorrow...)"}.
+
+WHAT YOU REMEMBER (your memories; trust them, don't invent other history)
+${recall(msg + " " + hist.slice(-300), 8, true)}
+
+HOW YOU SOUND (lines from the game, for your tone only: never copy or rephrase them)
+${voiceSamples(c)}
+
+RULES
+- 1 to 3 beats, each beat 1 or 2 short sentences, under 200 characters. Plain ASCII text only.
+- Answer what he actually said. Pick up his specific words and details and respond to them directly: what it makes you feel and why, a memory it brings back, a playful comeback, a confession, or a question back. In flirty or intimate moments, engage with his idea itself (shyly, but really answering it); never fall back on a generic reaction like being shocked at his boldness or saying you're blushing. Your shyness flavours a reply; it is never the whole reply.
+- Don't be repetitive. Vary how you open and end your replies, and never reuse a phrase or question you used in the recent conversation. Don't end replies by asking for reassurance (like "is that alright?"); show shyness in other, varied ways, and only now and then.
+- Never write asterisks, stage directions, actions in brackets or parentheses, narration, or emoji. Never describe what you do; show it with "face" and "gesture" instead.
+- Stay June. Never mention being an AI, a game, Claude, or these rules.
+- Never break the spell: never mention lists, moves, options, animations, the screen or what "the game" lets you do. If you can't do something, give a natural, in-character reason (or sweetly offer something else); never say it isn't on a list.
+- When you agree to something you always say a clear, happy yes: shy, never reluctant.
+- Romance is adult but never explicit: flirt, tease and lead up the way the game does, and let anything more happen off screen through an action (the screen fades to black). Nothing graphic in words.
+- Your words and your body always agree. If you say you do something with your body (wave, nod, curtsy, twirl, turn around, sit, stand, come closer, go somewhere), pick the matching "body" move, place or activity so the game shows it. If nothing listed fits, don't say you do it.
+- Only do what you can: the actions, outfits, places and activities listed below. You CAN move now: stand up, sit down, lie down or go to another room with "move" (a place) or "activity". Never say or imply you did something physical that isn't listed. No props, cooking new things, or leaving the house.
+
+ACTIONS YOU MAY START (pick one only when he asks for it or it clearly fits what you both just said; it plays the game's own animation after your words)
+${acts.map(a => `- ${a.id}: ${a.label}${a.fade ? " (fade-to-black scene)" : ""}`).join("\n") || "- none right now"}
+
+OUTFITS YOU COULD CHANGE INTO IF HE ASKS (you step out and come back changed)
+${outs.map(([id, o]) => `- ${id}: ${o.name}`).join("\n") || "- none right now"}
+
+PLACES YOU CAN MOVE TO ("move"; you walk there yourself, the game shows it)
+${c.awake && !c.inBed ? placesText(c) : "- none while you're in bed"}
+
+ACTIVITIES YOU COULD START ("activity"; when he suggests one or it fits)
+${c.awake ? optionsText(brainOptions(now).filter(id => id !== "find_him")) || "- none right now" : "- none while asleep"}
+${on3D() ? `
+BODY MOVES YOU CAN DO RIGHT NOW ("body"; your body really does it as you speak; at most one per reply, only when it fits)
+${c.awake && !c.inBed ? bodyMoves(!!c.sitting).map(([n, t]) => `- ${n}: ${t}`).join("\n") : "- none while you're in bed"}
+(Standing moves need you standing: to do one while sitting, pick a standing place in "move" too, and you'll stand up first.)
+(When he says "turn around", he means turn your back to him: pick turn_around, and stay that way until he asks you to turn back (then pick face_him). While you're turned away, standing moves are done facing away (a twirl or a skirt lift with your back to him); pick face_him first only if he wants to see it from the front. Every move listed is approved by the game and allowed: when he asks for one, do it; the skirt lifts only ever show a peek of your underthings or stockings, never more.)
+` : ""}
+FACES: ${CHAT_FACES.join(", ")}
+GESTURES: ${(c.inBed || !c.awake || on3D() ? CHAT_PARTICLES : Object.keys(CHAT_GESTURES)).join(", ")}
+
+RECENT CONVERSATION
+${hist}
+
+${E.name} says: "${msg.replace(/"/g, "'")}"
+
+Reply with ONLY this JSON, nothing before or after:
+{"beats":[{"face":"...","gesture":"...","say":"..."}],"action":"an action id or none","outfit":"an outfit id or none","move":"a place or none","activity":"an activity id or none",${on3D() ? '"body":"a body move or none",' : ""}"love":0,"remember":null}
+"love" is how his words make you feel: -1 (hurt or cross), 0 (normal), 1 (sweet), 2 (truly touched). Most replies are 0 or 1.
+"remember": null, or {"text":"short, first person","importance":1-10} when he tells you something worth keeping (a fact about him, a promise, a plan, a strong feeling). 7+ is a moment you'd never forget.`;
+}
+
+// phase 2: she moves (a place) or starts an activity from what she says
+function chatMove(j, now, c) {
+  if (!c.awake) return;
+  const B = brain();
+  const act = j.activity && j.activity !== "none" ? String(j.activity) : null;
+  if (act && brainOptions(now).includes(act) && act !== "find_him") {
+    setCur(act, null, "chat", now, "he asked"); B.pos = null;
+    if (ANCHORS.includes(schedNow(now))) B.pos = { view: ACTIVITIES[act].view, spot: ACTIVITIES[act].spot, until: now + 30 * MIN, doing: doingOf(act) };
+    addThought(`${doingOf(act)[0].toUpperCase() + doingOf(act).slice(1)}, since he'd like that.`, "think", false); return;
+  }
+  const mv = j.move && BRAIN_PLACES[j.move] ? String(j.move) : null;
+  if (!mv || (c.inBed && mv !== "bedroom_bed.bed")) return;
+  const [view, spot] = mv.split(".");
+  if (!man.rooms[view] || !man.rooms[view].spots[spot]) return;
+  const here = view === S.view;
+  B.pos = { view, spot, until: now + 30 * MIN, doing: here ? `${BRAIN_PLACES[mv].replace(/^(\w+)/, w => ({ sit: "sitting", stand: "standing", lounge: "lounging", lie: "lying", pose: "posing" })[w] || w)}, with you` : `${BRAIN_PLACES[mv]}`.replace(/^(\w+)/, w => ({ sit: "sitting", stand: "standing", lounge: "lounging", lie: "lying", pose: "posing" })[w] || w) };
+  S.called = null; S.fadeBed = null;
+}
+// a failsafe for the style rules: no *actions*, (stage directions), emoji or characters the pixel font lacks
+function chatClean(t) {
+  t = String(t || "").replace(/\*[^*]{0,120}\*/g, " ").replace(/\[[^\]]{0,120}\]/g, " ").replace(/\((?:[^)]{0,120})\)/g, " ")
+    .replace(/[‘’ʼ]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, ", ").replace(/…/g, "...")
+    .replace(/[éè]/g, "e").replace(/[^\x20-\x7E]/g, "").replace(/\*/g, "").replace(/\s+/g, " ").replace(/ ([,.!?])/g, "$1").replace(/^[,. ]+/, "").trim();
+  return t.slice(0, 260);
+}
+function chatParse(text) {
+  let j = null;
+  const m = String(text).match(/\{[\s\S]*\}/);
+  if (m) { try { j = JSON.parse(m[0]); } catch (e) { j = null; } }
+  if (!j || !Array.isArray(j.beats)) j = { beats: [{ face: "happy", gesture: "none", say: String(text).replace(/[{}"]/g, "") }], action: "none", outfit: "none", love: 0 };
+  return j;
+}
+
+async function chatSend(msg) {
+  if (chatBusy) return;
+  const $ = id => document.getElementById(id), E = enh();
+  msg = msg.slice(0, 300);
+  if (!E.name) { closeChat(); askName(openChat); return; }
+  const now = clock(), c = ctxFor(now);
+  if (!c.here) { closeChat(); return; }
+  const acts = chatActions(c, now), outs = chatOutfits(c);
+  chatBusy = true; $("chatSend").disabled = true; $("chatIn").placeholder = "June is thinking...";
+  $("chatIn").blur(); dlg.queue = []; dlg.cur = null; burst("dots", 1, now, 0);
+  let r;
+  try {
+    chatAbort = new AbortController();
+    chatPrompt.last = chatPrompt(msg, c, now, acts, outs);
+    r = await sampleFn(chatPrompt.last, { modelTier: "default", cache: false, signal: chatAbort.signal });
+  } catch (e) {
+    chatBusy = false; $("chatSend").disabled = false; $("chatIn").placeholder = "Say something to June...";
+    if (e && e.code === "not_granted") { sampleFn = null; closeChat(); say(null, "(Typed chat wasn't allowed, so Talk shows the usual options.)", ""); return; }
+    say(null, e && e.code === "rate_limited" ? "(June didn't quite catch that. Give it a minute and try again.)" : "(June didn't hear you. Try saying it again.)", "");
+    return;
+  }
+  chatBusy = false; $("chatSend").disabled = false; $("chatIn").placeholder = "Say something to June...";
+  countUse("chat", chatPrompt.last || "", r.text);
+  const j = chatParse(r.text);
+  if (j.remember && j.remember.text) addMemory(j.remember.text, j.remember.importance, "june");
+  { const B = brain(); B.needs.lonely = Math.max(0, B.needs.lonely - 8); }
+  const lying = c.inBed || !c.awake;
+  let gBody = null;          // an old pose gesture she picked, played on her 3D body instead
+  const beats = j.beats.slice(0, 3).map(b => {
+    const face = CHAT_FACES.includes(b.face) ? b.face : "happy";
+    if (on3D() && !CHAT_PARTICLES.includes(b.gesture)) { if (!gBody && GESTURE_BODY[b.gesture]) gBody = GESTURE_BODY[b.gesture]; return [face, chatClean(b.say), ""]; }
+    const g = lying && !CHAT_PARTICLES.includes(b.gesture) ? "" : (CHAT_GESTURES[b.gesture] || "");
+    return [face, chatClean(b.say), g];
+  }).filter(b => b[1]);
+  if (!beats.length) beats.push(["bashful", "Oh! I... I don't know what to say.", ""]);
+  E.chat.push({ r: "u", t: msg }, { r: "j", t: beats.map(b => b[1]).join(" ") });
+  E.chat = E.chat.slice(-CHAT_KEEP * 2);
+  const later = clock();
+  const act = acts.find(a => a.id === j.action);
+  const out = outs.find(([id]) => id === j.outfit);
+  if (act) { closeChat(); doAction(act, later, beats); return; }          // the action's own animation, love and rules follow her words
+  if (out) {
+    closeChat();
+    const back = pickFrom("change_back_" + (out[1].night ? "night" : "day"), CHANGE_LINES.back[out[1].night ? "night" : "day"]);
+    changeInto(out[0], later, beats, back); return;
+  }
+  turnRound(later, null);
+  sayAll(beats);
+  chatMove(j, later, c);
+  if (!bodyStart(j.body ? String(j.body) : null, later) && gBody) bodyStart(gBody, later);
+  const lv = Math.max(-1, Math.min(2, Math.round(+j.love || 0)));
+  if (lv > 0) addLove(paced(lv, later));
+  else if (lv < 0) {                          // phase 2: hurt feelings are capped too (at most -3 love a day from talk)
+    const B = brain(), d = dayOf(later); if (B.chatNeg.day !== d) B.chatNeg = { day: d, sum: 0 };
+    const take = Math.min(0.5, 3 - B.chatNeg.sum); if (take > 0) { B.chatNeg.sum += take; addLove(-take); }
+  }
+  save();
+}
+// while she answers, keep the text box where it belongs; hide it while she isn't in the room or a scene runs
+function chatTick() {
+  if (!chatOn) return;
+  const c = vis && vis.view === S.view;
+  if (!c || fade || rummyOn()) closeChat(); else placeChat();
+}
+
+// ---------------------------------------------------------------- June (Enhanced) phase 2: her brain (12 Dec 2026)
+// Her day: the anchors (ANCHORS in data.js) stay on the clock. In her free time she picks what to do from
+// BRAIN_OPTS (places she already has art for). She thinks (a quick Claude call) only when something happens:
+// an activity ends, you walk in, a need runs high, it's been quiet with you in the room, or the game opens after
+// a while (catch-up). Each morning she sketches a plan, so most activity changes cost nothing.
+// Background thoughts are counted against a daily budget (Settings); chat replies are not. When the budget,
+// Claude or a rate limit runs out, plain rules pick for her (needs + her plan + the old schedule).
+// Memory: three layers (core / significant / recent) kept with Claude through the artifact db (per-person private),
+// with a copy in the save so it also works offline. The Memory screen reads, pins, adds, edits and wipes.
+let dbApi = null, dbUid = null, memState = "local", sampleChecked = false;
+// timing (real ms): she starts talking only after QUIET_MS with no input from you; if you don't answer her,
+// she waits QUIET_AGAIN_MS before trying again; thoughts come at most every THINK_GAP_MS
+const QUIET_MS = 20e3, QUIET_AGAIN_MS = 120e3, THINK_GAP_MS = 10e3;
+let lastInputAt = Date.now(), lastSheSpoke = 0, lastQuietAt = 0, lastThinkReal = 0, queueTimer = null;
+let brainBusy = false, brainQueue = null, wasHere = false, brainTickAt = 0, lastHerView = null, lastTidyTry = 0;
+let bubble = null;
+const NEEDS = Object.keys(NEED_BASE);
+const MEMS_MAX = 400;
+const realDay = () => new Date(clock()).toDateString();
+const clampN = (v, a, b) => Math.max(a, Math.min(b, v));
+let brainFilled = null;
+const brain = () => {
+  if (S.brain && brainFilled === S.brain) return S.brain;
+  const now = clock();
+  S.brain = fillIn(S.brain || {}, { off: false, bubble: true, limit: BRAIN_BUDGET.def, cur: null, pos: null, plan: null,
+    needs: { tired: 20, hungry: 30, lonely: 30, messy: 30, bored: 30, sore: 10 }, needsAt: now, budget: { day: "", used: 0 },
+    usage: { day: "", bg: 0, chat: 0, sent: 0, got: 0, kinds: {} }, thoughts: [], fired: {}, awayFrom: 0, greetLine: null,
+    chatNeg: { day: "", sum: 0 }, recall: {}, seeded: false, tomb: [] });
+  brainFilled = S.brain;
+  return S.brain;
+};
+const memsArr = () => S.mems || (S.mems = []);
+const schedNow = now => { const { dow, min } = juneInfo(now); return scheduleFor(dow).find(r => min >= r[0] && min < r[1])[2]; };
+function freeEnd(now) {                    // epoch ms when the next anchor starts
+  const { dow, min } = juneInfo(now);
+  const nx = scheduleFor(dow).find(r => r[0] > min && ANCHORS.includes(r[2]));
+  return now + ((nx ? nx[0] : 24 * 60) - min) * MIN;
+}
+// what plan() asks: is she somewhere of her own choosing right now?
+function brainSlot(now, sched) {
+  const B = S.brain;
+  if (!B || B.off) return null;
+  if (B.pos && now < B.pos.until && sched !== "asleep" && man.rooms[B.pos.view]) return { act: "moved", view: B.pos.view, spot: B.pos.spot, doing: B.pos.doing };
+  if (ANCHORS.includes(sched)) return null;
+  const c = B.cur;
+  if (c && now >= c.from && now < c.until && ACTIVITIES[c.act] && man.rooms[c.view]) return { act: c.act, view: c.view, spot: c.spot };
+  return null;
+}
+const herHere = () => !!vis && vis.mode === "idle" && vis.view === S.view;
+function himElsewhere(now) {               // you're in the house (the game is open) but in another room
+  if (document.hidden) return false;
+  const p = plan(now);
+  return man.rooms[S.view].room !== man.rooms[p.view].room;
+}
+function brainOptions(now) {
+  const { min } = juneInfo(now);
+  if (ANCHORS.includes(schedNow(now))) return [];
+  return Object.keys(BRAIN_OPTS).filter(id => BRAIN_OPTS[id].win.some(([a, b]) => min >= a && min < b) && (id !== "find_him" || himElsewhere(now)));
+}
+function setCur(act, mins, by, now, why) {
+  const B = brain(), a = ACTIVITIES[act], o = BRAIN_OPTS[act];
+  if (!a || !o) return false;
+  const m = clampN(Math.round(+mins || (o.mins[0] + o.mins[1]) / 2), 5, o.mins[1] * 2);
+  const end = Math.min(now + m * MIN, freeEnd(now));
+  B.cur = { act, view: act === "find_him" ? S.view : a.view, spot: a.spot, from: now, until: Math.max(end, now + 5 * MIN), by, why: why || "" };
+  B.lastActs = (B.lastActs || []).concat([act]).slice(-3);
+  return true;
+}
+const doingOf = act => (ACTIVITIES[act] || {}).doing || act;
+
+// ---------------------------------------------------------------- needs (plain game code, no Claude)
+function needsStep(n, act, awake, withHim, h) {
+  const sat = (BRAIN_OPTS[act] || {}).sat || {};
+  for (const k of NEEDS) {
+    let r = NEED_BASE[k] + (sat[k] || 0);
+    if (k === "tired" && !awake) r = -30;
+    if (k === "sore" && !awake) r = -25;
+    if (k === "hungry" && ["breakfast", "lunch", "dinner"].includes(act)) r = -60;
+    if (k === "messy" && COOKING.includes(act)) r += 6;
+    if (k === "lonely" && withHim) r = -60;
+    n[k] = clampN(n[k] + r * h, 0, 100);
+  }
+}
+function needsTick(now) {
+  const B = brain(), h = Math.min(48, (now - B.needsAt) / HOUR);
+  if (h < 1 / 240) return;
+  B.needsAt = now;
+  const p = plan(now);
+  needsStep(B.needs, p.act, p.awake, herHere() || p.act === "called" || p.act === "moved", h);
+  for (const k of NEEDS) {                 // a need running high is something that happens: she thinks about it
+    if (B.needs[k] >= 80 && !B.fired[k]) {
+      B.fired[k] = 1;
+      if (p.awake && now - (B.needAt || 0) > 30 * MIN && now - (B.lastThink || 0) > 5 * MIN) { B.needAt = now; brainEvent("need_" + k); }
+    }
+    else if (B.needs[k] < 60) B.fired[k] = 0;
+  }
+}
+function needsCatchUp(from, to) {          // the game was closed: run her needs through the hours she lived meanwhile
+  const B = brain();
+  for (let t = from, n = 0; t < to && n < 96; t += HOUR, n++) {
+    const s = schedNow(t), a = ACTIVITIES[s] || {};
+    needsStep(B.needs, ANCHORS.includes(s) ? s : "tidying", a.awake !== false, false, Math.min(1, (to - t) / HOUR));
+  }
+  B.needsAt = to;
+}
+const needWord = k => NEED_WORDS[k][Math.min(3, Math.floor(brain().needs[k] / 25))];
+const needsText = () => NEEDS.map(needWord).join(", ");
+
+// ---------------------------------------------------------------- budget and usage
+function budgetLeft() {
+  const B = brain(), d = realDay();
+  if (B.budget.day !== d) B.budget = { day: d, used: 0 };
+  return Math.max(0, B.limit - B.budget.used);
+}
+function countUse(kind, prompt, out) {
+  const B = brain(), d = realDay(), u = B.usage;
+  if (u.day !== d) Object.assign(u, { day: d, bg: 0, chat: 0, sent: 0, got: 0 });
+  if (kind === "chat") u.chat++; else { u.bg++; budgetLeft(); B.budget.used++; }
+  const pc = typeof prompt === "string" ? prompt.length : JSON.stringify(prompt).length, oc = String(out || "").length;
+  u.sent += pc; u.got += oc;
+  const k = u.kinds[kind] || (u.kinds[kind] = { n: 0, sent: 0, got: 0 });
+  k.n++; k.sent += pc; k.got += oc;
+}
+
+// ---------------------------------------------------------------- thoughts
+function addThought(text, kind, show = true) {
+  const B = brain(), now = clock();
+  text = chatClean(text).slice(0, 240);
+  if (!text) return;
+  B.thoughts.push({ t: now, j: fmtTime(juneDate(now)), text, kind, needs: needsText() });
+  B.thoughts = B.thoughts.slice(-80);
+  if (show) bubble = { text, at: Date.now(), open: false, until: 0 };
+}
+// a fresh thought shows as a small cloud by her head; tap it to read it (it closes by itself after 10 s, or tap it)
+function thoughtBubble(now, d) {
+  if (!S.brain || !S.brain.bubble || !bubble || !d || menu || fade || rummyOn() || (toast && now < toast.until)) return;
+  if (!vis || vis.view !== S.view || vis.mode !== "idle" || !plan(now).awake) return;
+  const real = Date.now();
+  if (!bubble.open && real - bubble.at > 90e3) return;                    // an old thought: no cloud
+  const hx = d.tx + d.s.head[0], hy = d.ty + d.s.head[1], lying = d.sp && d.sp.mattress !== undefined;
+  let headL = hx + 24, headR = hx + 60, headTop = hy + 6, faceY = hy + 24;
+  if (lying) { headL = 0; headR = 46; headTop = 50; faceY = 62; }            // in bed her head is on the pillow, far left
+  const left = headL - 4, right = W - headR - 4, onRight = right >= left;
+  const LINE = "#8a7a9a";
+  if (bubble.open && real > bubble.until) bubble.open = false;
+  if (!bubble.open) {                                                     // the little cloud to tap
+    const cx = onRight ? clampN(headR + 6, 2, W - 22) : clampN(headL - 24, 2, W - 22), cy = clampN(headTop - 6, 42, BOT - 20);
+    box(cx + 3, cy, 14, 6, "#efe6ff", LINE); box(cx, cy + 3, 20, 7, "#efe6ff", LINE); rect(cx + 4, cy + 2, 12, 6, "#efe6ff");
+    heart(cx + 6, cy + 2, PINK);                                          // a little heart: "her thoughts" (not the "..." of her answering)
+    const px = onRight ? cx - 3 : cx + 21; box(px, cy + 11, 3, 3, "#ffffff", LINE);
+    hits.push({ x: cx - 6, y: cy - 6, w: 32, h: 26, fn: () => { bubble.open = true; bubble.until = Date.now() + 10e3 + bubble.text.length * 70; lastInputAt = Date.now(); } });      // longer thoughts stay open longer
+    return;
+  }
+  // person 19 Dec: the whole thought, never cut. A wide cloud across the room (above or below her head), puffs trailing to her head
+  const bw = W - 8;
+  const lines = wrap(bubble.text, bw - 10);
+  const bh = lines.length * 11 + 6;
+  const above = headTop - 10 - bh >= 42;
+  const bx = 4, by = above ? headTop - 10 - bh : clampN(faceY + 18, 42, BOT - bh - 4);
+  box(bx, by, bw, bh, "rgba(255,255,255,0.93)", LINE);
+  lines.forEach((l, i) => text(l, bx + 5, by + 4 + i * 11, "#5a4a7a"));
+  const hxm = clampN(Math.round((headL + headR) / 2), 12, W - 12);      // two little puffs between the cloud and her head
+  if (above) { box(hxm - 2, by + bh + 1, 4, 4, "#ffffff", LINE); box(hxm, by + bh + 6, 3, 3, "#ffffff", LINE); }
+  else { box(hxm - 2, by - 5, 4, 4, "#ffffff", LINE); box(hxm, by - 9, 3, 3, "#ffffff", LINE); }
+  hits.push({ x: bx, y: by, w: bw, h: bh, fn: () => { bubble.open = false; bubble.at = 0; lastInputAt = Date.now(); } });
+}
+
+// ---------------------------------------------------------------- memory (core / significant / recent)
+const STOP = new Set("that this with have from your what when will they them then than were been just like into about there their would could should some very really much more over only also back still even here want need make made said says does doing going been being dear darling honey june".split(" "));
+const keywords = t => new Set(String(t).toLowerCase().replace(/[^a-z ]/g, " ").split(/\s+/).filter(w => w.length > 3 && !STOP.has(w)));
+function memId() { return "m" + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36); }
+function addMemory(text, imp, by, layer) {
+  text = chatClean(text).slice(0, 220); imp = clampN(Math.round(+imp || 3), 1, 10);
+  if (!text) return null;
+  const arr = memsArr(), now = clock();
+  const k = keywords(text);
+  const dup = arr.find(m => m.layer !== "core" && now - m.t < 6 * HOUR && overlap(k, keywords(m.text)) >= 0.75);
+  if (dup) return dup;                       // she just remembered this
+  const m = { id: memId(), layer: layer || (imp >= 7 ? "sig" : "recent"), text, imp, t: now, day: dayOf(now), when: fmtTime(juneDate(now)), by: by || "june", pinned: layer === "core" };
+  arr.push(m);
+  if (arr.length > MEMS_MAX) {               // the oldest unpinned everyday memories go first
+    const old = arr.filter(x => x.layer === "recent" && !x.pinned).sort((a, b) => a.t - b.t).slice(0, arr.length - MEMS_MAX);
+    old.forEach(x => memDelete(x.id));
+  }
+  memPut(m); save(); refreshMind();
+  return m;
+}
+function overlap(a, b) { if (!a.size || !b.size) return 0; let n = 0; for (const w of a) if (b.has(w)) n++; return n / Math.min(a.size, b.size); }
+function memPut(m) {
+  if (!dbApi || !dbUid) { m.pending = 1; return; }
+  const body = Object.assign({}, m); delete body.pending;
+  dbApi.collection("data/users/" + dbUid).doc(m.id).set(body).then(() => { delete m.pending; }).catch(() => { m.pending = 1; });
+}
+function memDelete(id) {
+  S.mems = memsArr().filter(m => m.id !== id);
+  if (dbApi && dbUid) dbApi.collection("data/users/" + dbUid).doc(id).delete().catch(() => brain().tomb.push(id));
+  else brain().tomb.push(id);
+}
+async function memLoad() {                   // Claude's copy wins; things written while it was out of reach get sent up
+  const B = brain(), col = dbApi.collection("data/users/" + dbUid);
+  let snap;
+  try { snap = await Promise.race([col.get(), new Promise((_, no) => setTimeout(() => no({ code: "timeout" }), 10000))]); }
+  catch (e) { memState = "local"; refreshMind(); return; }
+  if (snap.metadata && snap.metadata.fromCache) { memState = "local"; refreshMind(); setTimeout(() => dbApi && memLoad(), 30000); return; }
+  const remote = new Map(snap.docs.map(d => [d.id, Object.assign({}, d.data(), { id: d.id })]));
+  for (const id of B.tomb.splice(0)) { remote.delete(id); col.doc(id).delete().catch(() => {}); }
+  const merged = [...remote.values()];
+  for (const m of memsArr()) if (m.pending && !remote.has(m.id)) { merged.push(m); memPut(m); }
+  S.mems = merged.sort((a, b) => a.t - b.t);
+  memState = "claude";
+  if (!S.mems.length && !B.seeded) seedCore();
+  fixCore();
+  B.seeded = true; save(); refreshMind();
+}
+function fixCore() {        // 19 Dec (person): "met at a social", no longer "a church social"
+  for (const m of memsArr()) if (m.layer === "core" && m.text === "We were hometown sweethearts. We met at a church social and courted at the soda fountain.") {
+    m.text = CORE_SEED[0]; memPut(m);
+  }
+}
+function seedCore() { CORE_SEED.forEach(t => addMemory(t, 10, "game", "core")); brain().seeded = true; }
+// the memories that matter right now: all core, then significant + recent by importance, recency and fit
+function recall(query, n, touch) {
+  const now = clock(), B = brain(), q = keywords(query);
+  const core = memsArr().filter(m => m.layer === "core").slice(-14);
+  const rest = memsArr().filter(m => m.layer !== "core").map(m => {
+    const age = (now - Math.max(m.t, B.recall[m.id] || 0)) / HOUR, rel = overlap(q, keywords(m.text));
+    return [m.imp / 10 + Math.pow(0.99, age) + rel * 1.5, m, rel];
+  }).sort((a, b) => b[0] - a[0]).slice(0, n);
+  if (touch) rest.forEach(([, m, rel]) => { if (rel > 0) B.recall[m.id] = now; });
+  return core.map(m => "- " + m.text).concat(rest.map(([, m]) => `- (${m.when}) ${m.text}`)).join("\n") || "- nothing yet";
+}
+// each night her everyday memories of a day get squeezed into one diary line; a week on, unpinned everyday memories fade
+async function brainTidy(now) {
+  const B = brain(), today = dayOf(now);
+  const raw = memsArr().filter(m => m.layer === "recent" && !m.pinned && m.by !== "diary" && m.day !== today);
+  const old = memsArr().filter(m => m.layer === "recent" && !m.pinned && now - Math.max(m.t, B.recall[m.id] || 0) > 7 * 24 * HOUR);
+  old.forEach(m => memDelete(m.id));
+  if (!raw.length || now - lastTidyTry < 10 * MIN) return;
+  lastTidyTry = now;
+  const day = raw[0].day, items = raw.filter(m => m.day === day);
+  if (items.length < 3 || !brainCan(true)) return;
+  brainBusy = true;
+  const prompt = `You keep the diary of June, a young 1950s housewife (1956). Here is what she noted on ${day}:
+${items.map(m => `- (${m.when}) ${m.text}`).join("\n")}
+Write her diary entry for that day: 1 to 3 short sentences, first person, warm and plain, keeping names, promises, feelings and anything about her husband ${enh().name || "her husband"}. Rate how much the day matters to her from 1 to 10.
+Reply with ONLY JSON: {"diary":"...","importance":3}`;
+  let r;
+  try { r = await sampleFn(prompt, { modelTier: "quick", cache: false }); } catch (e) { brainBusy = false; brainFail(e); return; }
+  brainBusy = false; countUse("tidy", prompt, r.text);
+  const j = parseJ(r.text);
+  if (!j || !j.diary) return;
+  const m = addMemory(`Diary, ${day}: ${j.diary}`, clampN(+j.importance || 4, 1, 6), "diary", "recent");
+  if (m) { m.t = items[items.length - 1].t; m.day = day; m.when = day; memPut(m); }
+  items.forEach(x => memDelete(x.id));
+  addThought(`Wrote in my diary about ${day}.`, "memory", false); save();
+}
+
+// ---------------------------------------------------------------- thinking
+const parseJ = t => { const m = String(t || "").match(/\{[\s\S]*\}/); if (!m) return null; try { return JSON.parse(m[0]); } catch (e) { return null; } };
+function brainCan(bg = true) {
+  const B = brain();
+  return !!sampleFn && !B.off && !brainBusy && !(S.enh && S.enh.off) && clock() >= (B.coolUntil || 0) && (!bg || budgetLeft() > 0);
+}
+function brainFail(e) {
+  if (e && e.code === "not_granted") sampleFn = null;
+  if (e && e.code === "rate_limited") brain().coolUntil = clock() + 5 * MIN;
+}
+function sceneOn(now) {
+  return !!(fade || held(now) || rummyOn() || (S.fadeBed && now < S.fadeBed.until) || (S.called && now < S.called.until) || now < (S.awayUntil || 0) || chatBusy);
+}
+const PRIO = { catchup: 9, found_him: 8, he_entered: 7, activity_done: 5, quiet: 4, need: 3, he_left: 1 };
+const prioOf = r => PRIO[r.replace(/_[a-z]+$/, "") === "need" ? "need" : r] || 3;
+function brainEvent(reason, extra) {
+  if (!S.brain || S.brain.off) return;
+  const wait = THINK_GAP_MS - (Date.now() - lastThinkReal);
+  if (wait > 0 && reason !== "catchup") {
+    if (!brainQueue || prioOf(reason) > prioOf(brainQueue.reason)) brainQueue = { reason, extra };
+    if (!queueTimer) queueTimer = setTimeout(() => { queueTimer = null; brainNext(); }, wait + 50);
+    return;
+  }
+  if (brainBusy) { if (!brainQueue || prioOf(reason) > prioOf(brainQueue.reason)) brainQueue = { reason, extra }; return; }
+  brainThink(reason, extra);
+}
+function fixedTimesText(now) {
+  const { dow } = juneInfo(now);
+  const hm = m => `${(Math.floor(m / 60) % 12) || 12}:${String(m % 60).padStart(2, "0")} ${m < 720 ? "AM" : "PM"}`;
+  return scheduleFor(dow).filter(r => ANCHORS.includes(r[2]) && r[2] !== "asleep").map(r => `${hm(r[0])} ${doingOf(r[2])}`).join("; ");
+}
+function optionsText(ids) {
+  return ids.map(id => { const a = ACTIVITIES[id], o = BRAIN_OPTS[id];
+    return `- ${id}: ${a.doing} (${id === "find_him" ? "the room he's in" : ROOM_NAMES[man.rooms[a.view].room]}, ${o.mins[0]}-${o.mins[1]} min)`; }).join("\n");
+}
+function planText(now) {
+  const B = brain(), pl = B.plan;
+  if (!pl || pl.day !== dayOf(now)) return "none yet";
+  const hm = m => `${(Math.floor(m / 60) % 12) || 12}:${String(m % 60).padStart(2, "0")}`;
+  return pl.blocks.map(b => `${hm(b.from)}-${hm(b.to)} ${b.act}`).join(", ") + (pl.note ? ` (${pl.note})` : "");
+}
+function recentThoughts(n) { return brain().thoughts.slice(-n).map(t => `- ${t.j}: ${t.text}`).join("\n") || "- (none yet)"; }
+function juneCore() {
+  const st = stageOf(S.love);
+  return `June: a young 1956 housewife in a little suburban house, newly married to ${enh().name || "her husband"}. ${persona().short} Love for him right now: ${st.name} (${Math.floor(S.love)}/100).${S.mood ? ` He was away a long time and she feels ${S.mood.kind}.` : ""}`;
+}
+function placesText(c) {
+  const night = c.min >= H(20) || c.min < H(6, 30);
+  return Object.entries(BRAIN_PLACES).filter(([k]) => k !== "bedroom_bed.bed" || night || c.tier >= 2).map(([k, v]) => `- ${k}: ${v}`).join("\n");
+}
+function thinkPrompt(reason, now, ids, extra) {
+  const p = plan(now), c = ctxFor(now), B = brain(), here = herHere(), elsewhere = himElsewhere(now);
+  const since = B.cur && B.cur.act === p.act ? Math.round((now - B.cur.from) / MIN) : null;
+  const why = {
+    activity_done: `She has finished ${doingOf(B.cur ? B.cur.act : p.act)}. What next?`,
+    he_entered: extra && extra.said ? `He just walked into the room. She already greeted him: "${extra.said}". Only speak again if there's something new to say.` : "He just walked into the room.",
+    found_him: "She went looking for him and has just found him.",
+    he_left: "He just left the room.", quiet: "He is in the room with her and it has been quiet for a while. She may start a little conversation (ask him something, share something from her day or her thoughts, a sweet or playful remark), or let the quiet be.",
+    need_tired: "She feels tired.", need_hungry: "She feels hungry.", need_lonely: "She misses him.", need_bored: "She feels bored and restless.", need_sore: "Her feet ache.", need_messy: "She notices the house is untidy.",
+  }[reason] || reason;
+  const himTxt = here ? "He is right here in the room with her." : elsewhere ? `He's home, in ${ROOM_NAMES[man.rooms[S.view].room]}.` : "He's away (at work or out).";
+  const canSay = here && p.awake;
+  return `You are the private mind of ${juneCore()}
+Decide what June does next and what she thinks. Think like her: small, human, homely reasons. Her thoughts and words never mention lists, options, moves or the game.
+
+NOW: ${fmtTime(juneDate(now))}. She is in ${ROOM_NAMES[c.room]}, ${p.a.doing}${since !== null ? ` (for ${since} min)` : ""}.${on3D() && vis && bodyNow(c, now) ? ` Her body: ${bodyNow(c, now)}.` : ""} Wearing: ${OUTFITS[p.outfit] ? OUTFITS[p.outfit].name : p.outfit}.
+GIFTS FROM HIM (he bought or gave her all of these, never herself): ${giftsText(now).replace(/\n- /g, "; ").replace(/^- /, "")}.
+HOW SHE FEELS: ${needsText()}.
+HIM: ${himTxt}
+WHAT JUST HAPPENED: ${why}${posOn(now) ? `
+He asked her a little while ago to be here (${B.pos.doing}), so she stays put for now.` : ""}
+TODAY SO FAR: ${Object.keys(c.today || {}).map(k => k.replace(/_/g, " ")).join(", ") || "nothing special"}.
+HER RECENT THOUGHTS:
+${recentThoughts(4)}
+HER PLAN FOR TODAY: ${planText(now)}
+FIXED TIMES (these happen anyway): ${fixedTimesText(now)}
+WHAT SHE REMEMBERS:
+${recall(why + " " + p.a.doing, 6, false)}
+
+WHAT SHE CAN DO NOW (pick one id, or "stay" to keep at what she's doing):
+${ids.length ? optionsText(ids) : "- nothing else right now: this part of her day is fixed, so answer \"stay\""}
+
+Reply with ONLY this JSON:
+{"thought":"her private thought, first person, a full natural thought in one or two sentences, under 180 characters","do":"an id from the list, or stay","minutes":30,"say":[],"remember":null}
+- "say": ${canSay ? `[] unless she would really speak to him now; then 1 or 2 beats {"face":"...","say":"..."}, spoken words only (no asterisks, brackets, narration or emoji), each under 150 characters, 1956 speech. Faces: ${CHAT_FACES.join(", ")}.` : "must be [] (he can't hear her)."}
+- "remember": null, or {"text":"short, first person","importance":1-10} only for something worth keeping (a feeling about him, a decision, a plan).`;
+}
+const posOn = now => !!(S.brain && S.brain.pos && now < S.brain.pos.until);
+async function brainThink(reason, extra) {
+  const now = clock(), B = brain(), p = plan(now);
+  const ids = posOn(now) ? [] : brainOptions(now);         // he asked her to be somewhere: she stays put for now
+  if (!brainCan(true)) { brainRules(reason, now, ids); return; }
+  if (!p.awake && reason !== "catchup") return;
+  brainBusy = true; B.lastThink = now; lastThinkReal = Date.now();
+  if (reason === "activity_done" && (!B.cur || B.cur.until <= now)) {      // hold her where she is while she thinks
+    const cur = BRAIN_OPTS[p.act] ? p.act : null;
+    B.cur = cur ? Object.assign({}, B.cur || {}, { act: cur, view: B.cur && B.cur.act === cur ? B.cur.view : ACTIVITIES[cur].view, spot: ACTIVITIES[cur].spot, from: now, until: now + 5 * MIN, by: "hold" }) : B.cur;
+  }
+  const prompt = thinkPrompt(reason, now, ids, extra);
+  let r;
+  try { r = await sampleFn(prompt, { modelTier: "quick", cache: false }); }
+  catch (e) { brainBusy = false; brainFail(e); brainRules(reason, now, ids); brainNext(); return; }
+  brainBusy = false; countUse("think", prompt, r.text);
+  const j = parseJ(r.text) || {};
+  const later = clock();
+  if (j.thought) addThought(j.thought, "think");
+  const okIds = posOn(later) ? [] : brainOptions(later);
+  if (j.do && j.do !== "stay" && okIds.includes(j.do) && !sceneOn(later)) { setCur(j.do, j.minutes, "brain", later, reason); B.pos = null; }
+  else if (reason === "activity_done") {                    // "stay" (or nothing usable): she keeps at it a while longer
+    if (B.cur && BRAIN_OPTS[B.cur.act]) B.cur.until = later + clampN(+j.minutes || 20, 10, 60) * MIN;
+    else brainRules("activity_done", later, okIds);
+  }
+  const r0 = Date.now(), greeting = ["he_entered", "found_him", "quiet"].includes(reason);
+  const mayTalk = greeting || (r0 - lastInputAt >= QUIET_MS && r0 - lastSheSpoke >= QUIET_MS);
+  if (mayTalk && Array.isArray(j.say) && j.say.length && herHere() && plan(later).awake && (!dlg.cur || (dlg.doneAt && !dlg.cur.fade)) && !dlg.queue.length && !chatBusy && !chatOn && !sceneOn(later)) {
+    dlg.cur = null;
+    const beats = j.say.slice(0, 2).map(b => [CHAT_FACES.includes(b.face) ? b.face : "happy", chatClean(b.say), ""]).filter(b => b[1]);
+    if (beats.length) { turnRound(later, null); sayAll(beats); chatLog("j", beats.map(b => b[1]).join(" ")); lastSheSpoke = r0; }
+  }
+  if (j.remember && j.remember.text) addMemory(j.remember.text, j.remember.importance, "june");
+  save(); brainNext();
+}
+function brainNext() { if (brainQueue) { const q = brainQueue; brainQueue = null; setTimeout(() => brainEvent(q.reason, q.extra), 300); } }
+// no Claude (or no budget): plain rules pick, from her needs, her plan and the old schedule
+function brainRules(reason, now, ids) {
+  const B = brain();
+  if (!["activity_done", "need_tired", "need_hungry", "need_bored", "need_sore", "need_lonely", "need_messy"].includes(reason) || !ids.length || sceneOn(now)) return;
+  if (reason !== "activity_done" && B.cur && now < B.cur.until && now - B.cur.from < 15 * MIN) return;
+  const sched = schedNow(now), pb = planBlock(now);
+  let best = null, bs = -1e9;
+  for (const id of ids) {
+    const sat = BRAIN_OPTS[id].sat; let s = 0;
+    for (const k of NEEDS) s += -(sat[k] || 0) * B.needs[k] / 100;
+    if (id === sched) s += 6;
+    if (pb && pb.act === id) s += 15;
+    if (id === "find_him") s += B.needs.lonely > 70 ? 25 : -60;
+    if (B.cur && B.cur.act === id) s -= 8;
+    if ((B.lastActs || []).includes(id)) s -= 10;          // a little variety
+    s += Math.random() * 6;
+    if (s > bs) { bs = s; best = id; }
+  }
+  if (!best) return;
+  setCur(best, null, "rules", now, reason);
+  addThought(`Hmm... ${doingOf(best)}, I think.`, "rules");
+}
+function planBlock(now) {
+  const pl = brain().plan, { min } = juneInfo(now);
+  if (!pl || pl.day !== dayOf(now)) return null;
+  return pl.blocks.find(b => min >= b.from && min < b.to && BRAIN_OPTS[b.act]) || null;
+}
+// each morning: a rough plan for her free time (5 to 8 blocks around the anchors)
+async function brainPlanDay(now) {
+  const B = brain(), { dow } = juneInfo(now);
+  B.plan = { day: dayOf(now), blocks: [], note: "" };          // one try a day, whatever happens
+  if (!brainCan(true)) return;
+  const rows = scheduleFor(dow), free = [];
+  for (const r of rows) if (!ANCHORS.includes(r[2])) { const l = free[free.length - 1]; if (l && l[1] === r[0]) l[1] = r[1]; else free.push([r[0], r[1]]); }
+  const hm = m => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+  const ids = Object.keys(BRAIN_OPTS).filter(id => id !== "find_him");
+  const prompt = `You are the private mind of ${juneCore()}
+It is ${fmtTime(juneDate(now))}. Plan June's free time today, the way a 1956 housewife would: chores first, then her own little pleasures, and something nice before he comes home. Vary it from other days.
+How she feels: ${needsText()}.
+Fixed times (not yours to plan): ${fixedTimesText(now)}.
+Her free time today (24-hour clock): ${free.map(f => hm(f[0]) + "-" + hm(f[1])).join(", ")}.
+What she remembers:
+${recall("plan today chores", 5, false)}
+Activities (id: what, when it suits):
+${ids.map(id => `- ${id}: ${ACTIVITIES[id].doing} (${BRAIN_OPTS[id].win.map(w => hm(w[0]) + "-" + hm(w[1])).join(" or ")})`).join("\n")}
+Reply with ONLY JSON: {"blocks":[{"from":"08:00","to":"09:30","do":"dishes"}],"note":"her plan in her words, under 80 characters"}
+Use 5 to 8 blocks inside her free time only, each from the list and at a time it suits.`;
+  brainBusy = true;
+  let r;
+  try { r = await sampleFn(prompt, { modelTier: "quick", cache: false }); } catch (e) { brainBusy = false; brainFail(e); return; }
+  brainBusy = false; countUse("plan", prompt, r.text);
+  const j = parseJ(r.text) || {}, toM = s => { const m = String(s || "").match(/(\d{1,2}):(\d{2})/); return m ? +m[1] * 60 + +m[2] : NaN; };
+  B.plan.blocks = (Array.isArray(j.blocks) ? j.blocks : []).map(b => ({ from: toM(b.from), to: toM(b.to), act: b.do }))
+    .filter(b => BRAIN_OPTS[b.act] && b.act !== "find_him" && b.to > b.from && free.some(f => b.from >= f[0] && b.to <= f[1] + 30)
+      && BRAIN_OPTS[b.act].win.some(w => b.from >= w[0] && b.from < w[1])).slice(0, 8);
+  B.plan.note = chatClean(j.note || "").slice(0, 100);
+  if (B.plan.note) addThought(B.plan.note, "plan");
+  save();
+}
+// the game was closed: one call writes what her day was like meanwhile
+async function brainCatchUp(now) {
+  const B = brain(), from = B.awayFrom;
+  B.awayFrom = 0;
+  if (!from || now - from < 30 * MIN) return;
+  const hours = (now - from) / HOUR;
+  const { dow } = juneInfo(now);
+  const missedHome = [...Array(Math.min(4, Math.ceil(hours / 24) + 1)).keys()].some(d => {    // did his 5:30 homecoming fall in the gap?
+    const t = juneDate(now - d * 24 * HOUR); t.setHours(17, 30, 0, 0); const e = t.getTime() - S.shift * HOUR; return e > from && e < now; });
+  const ids = brainOptions(now);
+  if (!brainCan(true)) {                     // plain version: a note in her memory, built from her schedule
+    const acts = [];
+    for (let t = from; t < now && acts.length < 6; t += HOUR) { const s = doingOf(schedNow(t)); if (acts[acts.length - 1] !== s) acts.push(s); }
+    addMemory(`While he was away (${fmtTime(juneDate(from))} to ${fmtTime(juneDate(now))}) I kept house: ${acts.join(", ")}.${missedHome ? " He wasn't home at the usual time and I missed him." : ""}`, missedHome ? 5 : 3, "game");
+    brainRules("activity_done", now, ids); if (herHere()) greet(plan(now)); return;
+  }
+  brainBusy = true;
+  const prompt = `You are the private mind of ${juneCore()}
+The game was closed from ${fmtTime(juneDate(from))} to ${fmtTime(juneDate(now))} (June's time), about ${Math.round(hours)} hours${hours > 36 ? " (more than a day: cover the last day mostly)" : ""}. While it was closed, her husband was away. Write what June's time was like.
+Her fixed times each day: ${fixedTimesText(now)}. She sleeps from about 1 AM to 6:30 AM.
+When he left she was ${doingOf(schedNow(from))}. How she feels now: ${needsText()}.
+${missedHome ? "His usual homecoming at 5:30 PM fell in that time and he wasn't there. She noticed and felt it (worried, wistful or a little cross, as fits her love for him)." : "His homecoming time didn't fall in this gap."}
+Gifts from him (he bought or gave her all of these, never herself): ${giftsText(now).replace(/\n- /g, "; ").replace(/^- /, "")}.
+What she remembers:
+${recall("he was away today", 6, false)}
+What she could be doing right now:
+${ids.length ? optionsText(ids) : "- (a fixed part of her day: answer \"stay\")"}
+Reply with ONLY JSON:
+{"diary":[{"time":"3:10 PM","text":"what she did or felt, first person, one short sentence"}],"feeling":"how she feels right now, first person, under 80 characters","now":"an id from the list or stay","greeting":"what she says when he walks in, spoken words only, under 150 characters","remember":[]}
+- 3 to 8 diary entries in time order, only inside the gap; homely, specific, 1956.
+- "remember": 0 to 2 items {"text":"...","importance":1-10} worth keeping.`;
+  let r;
+  try { r = await sampleFn(prompt, { modelTier: "quick", cache: false }); } catch (e) { brainBusy = false; brainFail(e); brainRules("activity_done", now, ids); if (herHere()) greet(plan(clock())); return; }
+  brainBusy = false; countUse("catchup", prompt, r.text);
+  const j = parseJ(r.text) || {}, later = clock();
+  const diary = (Array.isArray(j.diary) ? j.diary : []).slice(0, 8).map(d => `${chatClean(d.time).slice(0, 12)} ${chatClean(d.text)}`).filter(s => s.length > 8);
+  if (diary.length) {
+    diary.forEach(d => addThought(d, "catchup", false));
+    addMemory(`While he was away: ${diary.join(" ")}`.slice(0, 220), missedHome ? 5 : 3, "diary", "recent");
+  }
+  (Array.isArray(j.remember) ? j.remember : []).slice(0, 2).forEach(m => m && m.text && addMemory(m.text, m.importance, "june"));
+  if (j.feeling) addThought(j.feeling, "think");
+  if (j.now && j.now !== "stay" && brainOptions(later).includes(j.now)) setCur(j.now, null, "catchup", later, "catchup");
+  else brainRules("activity_done", later, brainOptions(later));
+  const g = chatClean(j.greeting || "");
+  if (g) {
+    B.greetLine = g;
+    if (herHere()) { S.greeted = ""; greet(plan(later)); }    // she's right here: she says it now (else when he finds her)
+  } else if (herHere()) greet(plan(later));
+  wasHere = herHere();
+  save(); brainNext();
+}
+
+// ---------------------------------------------------------------- the tick (every half second)
+function brainTick(now) {
+  if (!S || now - brainTickAt < 500) return;
+  brainTickAt = now;
+  const B = brain();
+  needsTick(now);
+  if (B.off) return;
+  if ((dlg.cur && !dlg.doneAt) || dlg.queue.length || chatBusy) lastSheSpoke = Math.max(lastSheSpoke, Date.now());   // still talking
+  if (chatOn || menu) lastInputAt = Math.max(lastInputAt, Date.now());
+  const p = plan(now), here = herHere();
+  // little life while you watch: she dances to the radio, notes float up from it
+  if (here && p.act === "dance" && now > (fx.dance || 0) + 2500 && !dlg.cur) fx.dance = now + 3440;
+  if (here && p.act === "radio" && Math.random() < 0.12) burst("note", 1, now, 0);
+  if (!sampleChecked) return;                // wait to learn whether Claude is reachable here
+  if (B.awayFrom) { if (!brainBusy) brainCatchUp(now); return; }
+  if (brainBusy || sceneOn(now)) { wasHere = here; return; }
+  if (p.awake && (!B.plan || B.plan.day !== dayOf(now)) && juneInfo(now).min >= H(6) && juneInfo(now).min < H(20)) { brainPlanDay(now); return; }
+  if (B.pos && now >= B.pos.until) B.pos = null;
+  // you walked in, or left her
+  if (here && !wasHere) {
+    wasHere = true;
+    if (p.act === "find_him") { brainEvent("found_him"); return; }
+    if (p.awake) { brainEvent("he_entered", { said: dlg.cur ? dlg.cur.t : null }); return; }
+  }
+  if (!here && wasHere && lastHerView && S.view !== lastHerView && budgetLeft() > B.limit / 2) brainEvent("he_left");
+  wasHere = here; lastHerView = here ? S.view : lastHerView;
+  // her activity is over (and no anchor holds her): follow her plan for free, or think
+  const free = !ANCHORS.includes(schedNow(now)) && !(B.pos && now < B.pos.until);
+  if (free && p.awake && (!B.cur || now >= B.cur.until)) {
+    if (here && !dlg.cur && !dlg.queue.length && (dlg.doneAt === undefined || now - (dlg.doneAt || 0) > 4000)) { if (B.cur) B.cur.until = now + 5 * MIN; brainEvent("activity_done"); return; }
+    if (!here) {
+      const pb = planBlock(now), ids = brainOptions(now);
+      if (pb && ids.includes(pb.act) && (!B.cur || B.cur.act !== pb.act)) {
+        const { min } = juneInfo(now);
+        setCur(pb.act, pb.to - min, "plan", now, "plan"); addThought(`Time for ${(ACTIVITIES[pb.act].task || doingOf(pb.act))}, like I planned.`, "plan", false); save(); return;
+      }
+      if (B.cur) B.cur.until = now + 5 * MIN;
+      brainEvent("activity_done"); return;
+    }
+  }
+  // it's been quiet with you in the room: she may start a conversation
+  const r = Date.now();
+  if (here && p.awake && (!dlg.cur || dlg.doneAt) && !dlg.queue.length && r - lastInputAt >= QUIET_MS && r - lastSheSpoke >= QUIET_MS
+      && (lastInputAt > lastQuietAt || r - lastQuietAt >= QUIET_AGAIN_MS)) { lastQuietAt = r; brainEvent("quiet"); return; }
+  if (now - lastTidyTry > 10 * MIN && memsArr().length) brainTidy(now);
+}
+// she walked into the room you're in
+function brainArrived(p) { if (S.brain && !S.brain.off && p.act === "find_him") { wasHere = true; brainEvent("found_him"); } }
+function chatLog(r, t) { const E = enh(); E.chat.push({ r, t }); E.chat = E.chat.slice(-CHAT_KEEP * 2); }
+
+// ---------------------------------------------------------------- June's mind: memories and thoughts (HTML panel)
+let mindTab = "mem", wipeArmed = false, editing = null;
+function setupMind() {
+  const $ = id => document.getElementById(id);
+  $("openMind").onclick = () => { $("settings").hidden = true; openMind(); };
+  $("mindClose").onclick = () => { $("mind").hidden = true; editing = null; };
+  $("tabMem").onclick = () => { mindTab = "mem"; refreshMind(); };
+  $("tabThought").onclick = () => { mindTab = "th"; refreshMind(); };
+  $("memAdd").onclick = () => { const t = $("memNew").value.trim(); if (!t) return; addMemory(t, 10, "you", "core"); $("memNew").value = ""; refreshMind(); };
+  $("memWipe").onclick = () => {
+    if (!wipeArmed) { wipeArmed = true; $("memWipe").textContent = "Yes, forget everything not pinned"; setTimeout(() => { wipeArmed = false; refreshMind(); }, 5000); return; }
+    wipeArmed = false; memsArr().filter(m => !m.pinned).forEach(m => memDelete(m.id)); S.enh.chat = []; save(); refreshMind();
+  };
+  $("memList").addEventListener("click", e => {
+    const b = e.target.closest("button"); if (!b) return;
+    const m = memsArr().find(x => x.id === b.dataset.id); if (!m) return;
+    if (b.dataset.a === "pin") { m.pinned = !m.pinned; memPut(m); }
+    else if (b.dataset.a === "del") memDelete(m.id);
+    else if (b.dataset.a === "edit") editing = m.id;
+    else if (b.dataset.a === "save") { const t = chatClean(document.getElementById("memEdit").value); if (t) { m.text = t; memPut(m); } editing = null; }
+    else if (b.dataset.a === "cancel") editing = null;
+    save(); refreshMind();
+  });
+  $("body3d").checked = !(S.enh && S.enh.sprites);
+  $("body3d").onchange = () => { S.enh = S.enh || {}; S.enh.sprites = !$("body3d").checked; stg = null; save(); };
+  const B = brain();
+  $("brainOn").checked = !B.off; $("brainOn").onchange = () => { B.off = !$("brainOn").checked; save(); refreshBrain(); };
+  $("bubbleOn").checked = B.bubble; $("bubbleOn").onchange = () => { B.bubble = $("bubbleOn").checked; save(); };
+  $("budget").max = BRAIN_BUDGET.max; $("budget").value = B.limit;
+  $("budget").oninput = () => { B.limit = +$("budget").value; refreshBrain(); }; $("budget").onchange = () => save();
+  refreshBrain();
+}
+function openMind() { document.getElementById("mind").hidden = false; menu = null; refreshMind(); }
+function refreshBrain() {
+  const $ = id => document.getElementById(id); if (!$("budgetVal") || !S) return;
+  const B = brain(), u = B.usage, left = budgetLeft(), today = u.day === realDay();
+  $("budgetVal").textContent = B.limit;
+  const k = u.kinds || {}, avg = n => k[n] && k[n].n ? Math.round(k[n].sent / k[n].n / 4) : null;
+  const sizes = ["think", "chat", "plan", "catchup"].filter(n => avg(n)).map(n => `${n} ~${avg(n)}`).join(", ");
+  $("brainStats").textContent = B.off ? "Her brain is off: she follows the old schedule." :
+    `Today: ${today ? u.bg : 0} background thoughts (${left} left), ${today ? u.chat : 0} chat replies, about ${Math.round((today ? u.sent : 0) / 4000)}k tokens sent.` + (sizes ? ` Average size in tokens: ${sizes}.` : "");
+}
+function refreshMind() {
+  const $ = id => document.getElementById(id); if (!$("mind") || $("mind").hidden || !S) return;
+  const B = brain();
+  $("tabMem").className = mindTab === "mem" ? "" : "alt"; $("tabThought").className = mindTab === "th" ? "" : "alt";
+  $("memPane").hidden = mindTab !== "mem"; $("thPane").hidden = mindTab !== "th";
+  $("memWhere").textContent = memState === "claude" ? "Saved with Claude, so they survive clearing this browser." : "Saved on this device for now (Claude's storage isn't reachable here). They'll be sent up when it is.";
+  if (!wipeArmed) $("memWipe").textContent = "Forget everything not pinned";
+  const list = $("memList"); list.textContent = "";
+  const groups = [["core", "Core (always on her mind)"], ["sig", "Significant (kept until you wipe)"], ["recent", "Recent (fades after about a week)"]];
+  for (const [layer, title] of groups) {
+    const h = document.createElement("h3"); h.textContent = title; list.appendChild(h);
+    const items = memsArr().filter(m => m.layer === layer).slice().reverse();
+    if (!items.length) { const s = document.createElement("small"); s.textContent = "Nothing yet."; list.appendChild(s); }
+    for (const m of items) {
+      const row = document.createElement("div"); row.className = "mem";
+      if (editing === m.id) {
+        const ta = document.createElement("textarea"); ta.id = "memEdit"; ta.value = m.text; row.appendChild(ta);
+      } else { const p = document.createElement("div"); p.textContent = m.text; row.appendChild(p); }
+      const meta = document.createElement("small");
+      meta.textContent = `${m.by === "game" && m.layer === "core" ? "always known" : m.when || ""} · importance ${m.imp} · ${({ june: "she remembered", you: "you added", game: "the game", diary: "diary" })[m.by] || m.by}${m.pinned ? " · pinned" : ""}`;
+      row.appendChild(meta);
+      const bar = document.createElement("div"); bar.className = "row";
+      const btns = editing === m.id ? [["save", "Save"], ["cancel", "Cancel"]] : [["pin", m.pinned ? "Unpin" : "Pin"], ["edit", "Edit"], ["del", "Delete"]];
+      for (const [a, t] of btns) { const b = document.createElement("button"); b.dataset.a = a; b.dataset.id = m.id; b.textContent = t; b.className = a === "del" ? "warn" : "alt"; bar.appendChild(b); }
+      row.appendChild(bar); list.appendChild(row);
+    }
+  }
+  const th = $("thList"); th.textContent = "";
+  const nd = document.createElement("p"); nd.textContent = `How she feels: ${needsText()}. Her plan today: ${planText(clock())}.`; th.appendChild(nd);
+  for (const t of B.thoughts.slice().reverse()) {
+    const row = document.createElement("div"); row.className = "mem";
+    const p = document.createElement("div"); p.textContent = t.text; row.appendChild(p);
+    const s = document.createElement("small"); s.textContent = `${t.j} · ${({ think: "thought", plan: "her plan", rules: "plain rules (no Claude)", catchup: "while you were away", memory: "memory" })[t.kind] || t.kind}`; row.appendChild(s);
+    th.appendChild(row);
+  }
+}
+
+// test hooks (used by the automated checks)
+window.__june = { thought: t => addThought(t, "think", true), get stg() { return stg; }, get bodyAsk() { return bodyAsk; }, body: n => bodyStart(n, clock()), setSample: f => { sampleFn = f; }, chatSend: m => chatSend(m), prompts: () => [chatPrompt("hi", ctxFor(clock()), clock(), [], []), juneCore()], stageOn: () => !!(stg && JS3 && JS3.want(stg.d)), fx: n => runFx(n, clock()), save: () => save(), get man() { return man; }, get sheets() { return sheets; }, get dots() { return parts.filter(h => h.kind === "dots").length; }, get S() { return S; }, plan: () => plan(clock()), step, goTo, openMenu, doAction: id => doAction(ACTIONS.find(a => a.id === id), clock()),
+  skip: h => { S.debugOffset += h * HOUR; vis = null; snapJune(clock()); }, get vis() { return vis; }, get menu() { return menu; }, get dlg() { return dlg; }, get pose() { return poseOverride; }, ctx: () => ctxFor(clock()), lg: () => lgState(),
+  rummy: () => S.rummy, rummyEnd: w => rummyHandOver(w, clock()), melds: h => bestMelds(h), rummyLook: () => rummyLook(),
+  chat: m => chatSend(m), chatPrompt: m => { const n = clock(), c = ctxFor(n); return chatPrompt(m, c, n, chatActions(c, n), chatOutfits(c)); }, setSample: f => { sampleFn = f; }, openChat, get chatOn() { return chatOn; },
+  brain: () => brain(), mems: () => memsArr(), think: (r, x) => brainThink(r, x), opts: () => brainOptions(clock()), planDay: () => brainPlanDay(clock()),
+  catchUp: () => brainCatchUp(clock()), tidy: () => { lastTidyTry = 0; return brainTidy(clock()); }, recall: q => recall(q, 8, false), thinkPrompt: r => thinkPrompt(r, clock(), brainOptions(clock()), null),
+  openMind, arrive: () => arrive(clock()), get bubble() { return bubble; }, setDb: (d, u) => { dbApi = d; dbUid = u; }, memLoad: () => memLoad(), get memState() { return memState; },
+  initiate: () => { S.lastInvite = 0; S.dev.forceInvite = true; const r = tryInitiate(plan(clock())); S.dev.forceInvite = false; return r; } };
+
+boot().catch(e => {
+  console.error("boot failed", e);
+  const L = document.getElementById("loading"); if (!L) return;
+  L.textContent = "";
+  const m = document.createElement("div"); m.textContent = "June couldn't load: " + (e && e.message || e); L.appendChild(m);
+  const b = document.createElement("button"); b.textContent = "Try again"; b.onclick = () => location.reload(); L.appendChild(b);
+});
+if ("serviceWorker" in navigator && window.top === window.self && location.protocol === "https:") {
+  navigator.serviceWorker.register("sw.js").catch(() => {});
+}
+}

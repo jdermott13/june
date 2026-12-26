@@ -1,0 +1,14 @@
+let's play checkers=>game_checkers
+do you want to play a game
+want to play go fish=>game_fish
+can we play cards=>game_cards
+play rummy with me=>game_cards
+are you good at checkers
+do you like checkers
+you can wear my jacket=>hercold
+are you wearing perfume?=>perfumeq
+i might get fired=>hisstress
+will supper be ready soon=>supper
+is it cold outside=>weather
+what made you fall for me=>whylove
+put on the blue dress

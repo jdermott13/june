@@ -1,0 +1,41 @@
+OK   cottons          sew_guide                     {"underwear":0,"nipple":0}
+SUMMARY props tier 4 combos 0-1: 1 checked, 0 failed
+OK   black+A          sew_guide                     {"underwear":0,"nipple":0}
+SUMMARY props tier 4 combos 1-2: 1 checked, 0 failed
+OK   red              sew_guide                     {"underwear":0,"nipple":0}
+SUMMARY props tier 4 combos 2-3: 1 checked, 0 failed
+OK   ivory+B          sew_guide                     {"underwear":0,"nipple":0}
+SUMMARY props tier 4 combos 3-4: 1 checked, 0 failed
+OK   blue             sew_guide                     {"underwear":0,"nipple":0}
+SUMMARY props tier 4 combos 4-5: 1 checked, 0 failed
+OK   emerald          sew_guide                     {"underwear":0,"nipple":0}
+SUMMARY props tier 4 combos 5-6: 1 checked, 0 failed
+OK   chemise (red)    sew_guide                     {"underwear":0,"nipple":0}
+SUMMARY props tier 4 combos 6-7: 1 checked, 0 failed
+OK   robe+black+A     sew_guide                     {"underwear":0,"nipple":0}
+SUMMARY props tier 4 combos 7-8: 1 checked, 0 failed
+OK   housedress       wash_take                     {"underwear":0,"nipple":0}
+OK   housedress       wash_drop                     {"underwear":0,"nipple":0}
+OK   housedress       wash_clip                     {"underwear":0,"nipple":0}
+OK   housedress       wash_unpin                    {"underwear":0,"nipple":0}
+OK   housedress       wash_turn_45_180              {"underwear":0,"nipple":0}
+OK   housedress       wash_turn_45_180_h            {"underwear":0,"nipple":0}
+OK   housedress       wash_turn_180_45              {"underwear":0,"nipple":0}
+OK   housedress       wash_turn_180_45_h            {"underwear":0,"nipple":0}
+OK   housedress       wash_turn_180_315             {"underwear":0,"nipple":0}
+OK   housedress       wash_turn_180_315_h           {"underwear":0,"nipple":0}
+OK   housedress       wash_turn_315_180             {"underwear":0,"nipple":0}
+OK   housedress       wash_turn_315_180_h           {"underwear":0,"nipple":0}
+OK   housedress       wash_turn_45_315              {"underwear":0,"nipple":0}
+OK   housedress       wash_turn_45_315_h            {"underwear":0,"nipple":0}
+OK   housedress       wash_turn_315_45              {"underwear":0,"nipple":0}
+OK   housedress       wash_turn_315_45_h            {"underwear":0,"nipple":0}
+OK   housedress       wash_turn_45_0                {"underwear":0,"nipple":0}
+OK   housedress       wash_turn_45_0_h              {"underwear":0,"nipple":0}
+OK   housedress       wash_turn_0_45                {"underwear":0,"nipple":0}
+OK   housedress       wash_turn_0_45_h              {"underwear":0,"nipple":0}
+OK   housedress       wash_turn_315_360             {"underwear":0,"nipple":0}
+OK   housedress       wash_turn_315_360_h           {"underwear":0,"nipple":0}
+OK   housedress       wash_turn_0_-45               {"underwear":0,"nipple":0}
+OK   housedress       wash_turn_0_-45_h             {"underwear":0,"nipple":0}
+SUMMARY props tier 4 combos 8-9: 24 checked, 0 failed

@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>June (Enhanced)</title>
+<meta name="claude:search" content="A small pixel-art life sim set in a 1950s house. You visit rooms, talk to a housewife character, give little gifts, buy her outfits and furniture, go on dates and watch a love meter rise. It runs on a real-time clock with money earned while away, like a Tamagotchi.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="June+">
+<meta name="theme-color" content="#3a2a26">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-180.png">
+<style>
+/* VOICE: a cosy 1950s dollhouse. IDEA: the game screen sits in a warm wood frame like a TV set.
+   PICTURE: the game itself. COLOUR: dark walnut surround, cream screen. TYPE: the game's pixel font; system font for settings.
+   LAYOUT: one centred canvas, integer-scaled, safe areas respected. */
+html,body{margin:0;height:100%;background:#3a2a26;overflow:hidden;touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+body{display:flex;align-items:center;justify-content:center;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);box-sizing:border-box}
+#screen{image-rendering:pixelated;image-rendering:crisp-edges;display:block;box-shadow:0 0 0 3px #2a1d1a,0 8px 30px rgba(0,0,0,.5);background:#f8f0dc}
+#loading{position:fixed;inset:0;display:flex;flex-direction:column;gap:12px;align-items:center;justify-content:center;padding:24px;text-align:center;background:#3a2a26;color:#f8f0dc;font:16px/1.4 -apple-system,system-ui,sans-serif}
+#loading button{font:inherit;padding:8px 18px;border-radius:8px;border:0;background:#f0b8c4;color:#3a2a26}
+#settings{position:fixed;inset:0;background:rgba(40,28,26,.75);display:flex;align-items:center;justify-content:center;font:16px/1.45 -apple-system,system-ui,sans-serif;color:#46322c;padding:16px}
+#settings[hidden],#bodylab[hidden],#dev[hidden],#chatbar[hidden],#namecard[hidden],#mind[hidden],#persona[hidden],#memPane[hidden],#thPane[hidden]{display:none}
+#mind{position:fixed;inset:0;background:rgba(40,28,26,.75);display:flex;align-items:center;justify-content:center;font:16px/1.45 -apple-system,system-ui,sans-serif;color:#46322c;padding:16px;z-index:4}
+.mem{border-top:1px solid #e3d3c3;padding:8px 0}.mem .row{margin:4px 0}.mem button{min-height:36px;padding:0 10px;font-size:14px}
+#mind .card{max-width:380px}
+#persona{position:fixed;inset:0;background:rgba(40,28,26,.75);display:flex;align-items:center;justify-content:center;font:16px/1.45 -apple-system,system-ui,sans-serif;color:#46322c;padding:12px;z-index:4}
+#persona .card{max-width:380px;max-height:100%;overflow:auto}
+#persona textarea{min-height:44px}
+#bodylab{position:fixed;inset:0;background:rgba(40,28,26,.75);display:flex;align-items:center;justify-content:center;font:16px/1.45 -apple-system,system-ui,sans-serif;color:#46322c;padding:12px;z-index:4}
+#bodylab .card{max-width:380px;padding:12px;max-height:100%;overflow:auto}
+#blCanvas{display:block;margin:0 auto;width:auto;height:auto;max-width:100%;max-height:50vh;image-rendering:pixelated;border:2px solid #46322c;border-radius:8px}
+#namecard{position:fixed;inset:0;background:rgba(40,28,26,.75);display:flex;align-items:center;justify-content:center;font:16px/1.45 -apple-system,system-ui,sans-serif;color:#46322c;padding:16px;z-index:6}
+#chatbar{position:fixed;left:0;top:0;box-sizing:border-box;padding:4px;background:rgba(248,240,220,.94);border-top:2px solid #46322c;font:16px/1.3 -apple-system,system-ui,sans-serif;z-index:5}
+#chatForm{display:flex;gap:4px;align-items:center}
+#chatIn{flex:1;min-width:0;font:16px -apple-system,system-ui,sans-serif;min-height:40px;border:2px solid #46322c;border-radius:8px;padding:0 8px;background:#fff;color:#46322c;-webkit-user-select:text;user-select:text}
+#chatbar button{min-height:40px;padding:0 10px}
+#nameIn{font:inherit;min-height:44px;border:2px solid #46322c;border-radius:8px;padding:0 8px;width:160px}
+#dev{position:fixed;inset:0;background:rgba(40,28,26,.75);display:flex;align-items:center;justify-content:center;font:16px/1.45 -apple-system,system-ui,sans-serif;color:#46322c;padding:16px}
+.card h3{margin:14px 0 4px;font-size:16px}
+select,input[type=number]{font:inherit;min-height:44px;border:2px solid #46322c;border-radius:8px;background:#fff;color:#46322c;padding:0 8px;max-width:100%}
+input[type=number]{width:110px}input[type=range]{flex:1;min-width:140px}
+.card{background:#fffaf0;border:3px solid #46322c;border-radius:10px;padding:18px;max-width:340px;width:100%;box-shadow:0 10px 30px rgba(0,0,0,.4);max-height:90vh;overflow:auto}
+.card h2{margin:0 0 10px;font-size:20px;color:#d6486e}
+.row{display:flex;align-items:center;gap:8px;margin:10px 0;flex-wrap:wrap}
+button,.file{display:inline-flex;align-items:center;box-sizing:border-box;font:inherit;min-height:44px;padding:0 14px;border:2px solid #46322c;border-radius:8px;background:#f0b0b8;color:#46322c;cursor:pointer}
+button:focus-visible{outline:3px solid #5ab4b4}
+.alt{background:#a8d6c4}.warn{background:#fae296}
+textarea{width:100%;box-sizing:border-box;min-height:60px;font:14px monospace;border:2px solid #46322c;border-radius:8px;padding:6px}
+small{color:#8a7066;display:block}
+#note{color:#3e7a5a;min-height:1.4em}
+</style>
+</head>
+<body>
+<canvas id="screen" width="180" height="320" aria-label="June game screen"></canvas>
+<div id="loading">Loading June...</div>
+<div id="chatbar" hidden>
+  <form id="chatForm" autocomplete="off">
+    <input id="chatIn" maxlength="300" enterkeyhint="send" aria-label="What you say to June">
+    <button id="chatSend" aria-label="Send">Say</button>
+    <button type="button" id="chatOpts" class="alt" aria-label="Show the usual Talk options">&hellip;</button>
+    <button type="button" id="chatClose" class="warn" aria-label="Close the text box">&times;</button>
+  </form>
+</div>
+<div id="namecard" hidden>
+  <form class="card" id="nameForm" autocomplete="off">
+    <h2>Before you talk to June</h2>
+    <p style="margin:0 0 6px">You can type to June and she answers in her own words. What should she call you?</p>
+    <input id="nameFirst" maxlength="20" placeholder="Your name" aria-label="Your name" style="font:inherit;min-height:44px;border:2px solid #46322c;border-radius:8px;padding:0 8px;width:100%;box-sizing:border-box">
+    <small>Only letters. You can change it later in Settings.</small>
+    <div class="row"><button id="nameSave">That's me</button><button type="button" id="nameLater" class="alt">Later</button></div>
+  </form>
+</div>
+<div id="settings" hidden>
+  <div class="card">
+    <h2>Settings</h2>
+    <div><b>June's clock</b> runs <span id="shift"></span> ahead of yours.<small>It's <span id="jtime"></span> for her.</small></div>
+    <div class="row"><button id="shiftDown" aria-label="Earlier">&minus; 1 hour</button><button id="shiftUp" aria-label="Later">+ 1 hour</button></div>
+    <div><b>Your day off</b> <select id="dayOff" aria-label="Your day off"><option value="1">Monday</option><option value="2">Tuesday</option><option value="3">Wednesday</option><option value="4">Thursday</option><option value="5">Friday</option></select><small>Weekend dates are open on this day too (June's calendar).</small></div>
+    <p id="stats"></p>
+    <h3 style="margin:14px 0 4px;font-size:16px">Sound</h3>
+    <div class="row"><label><input type="checkbox" id="sndOn"> Sound on (same as the little speaker in the game)</label></div>
+    <div class="row"><label for="sndMusic">Radio</label><input type="range" id="sndMusic" min="0" max="1" step="0.05"></div>
+    <div class="row"><label for="sndFx">House sounds</label><input type="range" id="sndFx" min="0" max="1" step="0.05"></div>
+    <small>Tap a radio in the living room or the kitchen to pick a station. On an iPhone, the ring/silent switch also silences the game.</small>
+    <h3 style="margin:14px 0 4px;font-size:16px">Talking to June</h3>
+    <small id="chatStatus">Checking whether typed chat works here...</small>
+    <div class="row"><label for="nameIn">She calls you</label><input id="nameIn" maxlength="20" autocomplete="off"></div>
+    <div class="row"><label><input type="checkbox" id="chatOff"> Use the old Talk options instead of typing</label></div>
+    <div class="row"><button id="chatClear" class="alt">Clear recent chat</button></div>
+    <h3 style="margin:14px 0 4px;font-size:16px">Her brain</h3>
+    <div class="row"><label><input type="checkbox" id="brainOn"> Let June choose her own day</label></div>
+    <div class="row"><label><input type="checkbox" id="bubbleOn"> Show her thoughts (tap the little cloud by her head)</label></div>
+    <div class="row"><label for="budget">Background thoughts a day</label><input type="range" id="budget" min="0" max="300" step="10"><b id="budgetVal"></b></div>
+    <small>Chat replies don't count. When she runs out, simple rules choose for her until tomorrow.</small>
+    <small id="brainStats"></small>
+    <div class="row"><button id="openMind" class="alt">June's memories and thoughts</button></div>
+    <div class="row"><button id="openPersona" class="alt">Her personality</button></div>
+    <h3 style="margin:14px 0 4px;font-size:16px">Her new body</h3>
+    <div class="row"><label><input type="checkbox" id="body3d"> Show her new 3D body in the game</label></div>
+    <small id="body3dNote">Each new move is drawn once on this phone and saved, so she may show her old look for a few seconds the first time.</small>
+    <div class="row"><label for="physSet">Body movement</label><input type="range" id="physSet" min="0" max="2" step="0.1"><b id="physSetVal"></b></div>
+    <small>How much her bust, seat, hair and soft curves move as she moves. Gentle is the default.</small>
+    <div class="row"><button id="openBody" class="alt">June's new body (preview)</button></div>
+    <div class="row"><button id="backup" class="alt">Back up</button>
+      <label class="file"><input type="file" id="restoreFile" accept=".json,application/json" hidden>Restore from file</label></div>
+    <details><summary>Restore from a save code</summary><textarea id="paste" placeholder="Paste a save code"></textarea>
+      <div class="row"><button id="restorePaste" class="alt">Restore</button></div></details>
+    <div class="row"><button id="reset" class="warn">Start over</button><button id="reset2" class="warn" hidden>Yes, erase everything</button></div>
+    <p id="note"></p>
+    <div class="row"><button id="close">Back to June</button><button id="openDev" class="warn">Dev mode</button></div>
+  </div>
+</div>
+<div id="mind" hidden>
+  <div class="card">
+    <h2>June's mind</h2>
+    <div class="row"><button id="tabMem">Memories</button><button id="tabThought" class="alt">Thoughts</button></div>
+    <div id="memPane">
+      <small id="memWhere"></small>
+      <h3>Add a permanent memory</h3>
+      <textarea id="memNew" maxlength="220" placeholder="Something she should always know, e.g. My husband takes his coffee black."></textarea>
+      <div class="row"><button id="memAdd">Add (pinned)</button></div>
+      <div id="memList"></div>
+      <div class="row"><button id="memWipe" class="warn">Forget everything not pinned</button></div>
+      <small>Pinned memories survive a wipe. Wiping also clears your recent chat with her.</small>
+    </div>
+    <div id="thPane"><div id="thList"></div></div>
+    <div class="row"><button id="mindClose">Back to June</button></div>
+  </div>
+</div>
+<div id="persona" hidden>
+  <div class="card">
+    <h2>Her personality</h2>
+    <small>What Claude is told about who June is. Write it to her ("you"), one trait per line. Her backstory lives in her memories (pinned ones), and the content rules (never explicit, fade to black, a clear yes) always stay on.</small>
+    <h3>Who she is (in chat)</h3>
+    <textarea id="psTraits" maxlength="1600" style="min-height:190px"></textarea>
+    <h3>Short version (her private thoughts)</h3>
+    <textarea id="psShort" maxlength="400" style="min-height:80px"></textarea>
+    <h3>How she feels at each love stage</h3>
+    <small>Lonely and Distant</small><textarea id="psStage0" maxlength="200"></textarea>
+    <small>Content</small><textarea id="psStage1" maxlength="200"></textarea>
+    <small>Smitten</small><textarea id="psStage2" maxlength="200"></textarea>
+    <small>Head over heels</small><textarea id="psStage3" maxlength="200"></textarea>
+    <div class="row"><button id="psSave">Save</button><button id="psReset" class="alt">Back to default</button></div>
+    <small id="psNote"></small>
+    <div class="row"><button id="psClose">Back to June</button></div>
+  </div>
+</div>
+<div id="bodylab" hidden>
+  <div class="card">
+    <h2>June's new body</h2>
+    <small>A preview of her 3D body doing her base moves, in any of her dresses or nightwear, or in her lingerie, chemise or robe (pick what she has underneath and her stockings below). Skirts are real cloth: they swing, drape and can be held (try Curtsy, Swish her skirt and Twirl). Her own new moves are at the bottom of the Move list. Housework moves use her props (broom, duster, mixing bowl...), and the Reach and handle moves use whatever you pick under In her hand. Each move is worked out and drawn once (a few seconds), then plays smoothly. The game itself still uses her approved sprites.</small>
+    <canvas id="blCanvas" width="360" height="600" aria-label="June's new body"></canvas>
+    <div class="row"><label for="blMove">Move</label><select id="blMove"></select></div>
+    <div class="row" id="blItemRow"><label for="blItem">In her hand</label><select id="blItem"></select></div>
+    <div class="row"><label for="blOutfit">Wearing</label><select id="blOutfit"></select></div>
+    <div class="row"><label for="blSet">Underneath</label><select id="blSet"></select></div>
+    <div class="row"><label for="blHose">Stockings</label><select id="blHose"></select></div>
+    <div class="row"><label for="blTier">How close she feels</label><select id="blTier"><option value="0">Lonely / Distant</option><option value="1">Content</option><option value="2">Smitten</option><option value="3">Head over heels</option></select></div>
+    <div class="row"><label for="blFace">Face</label><select id="blFace"></select></div>
+    <div class="row"><label for="blYaw">Turn her</label><input type="range" id="blYaw" min="-180" max="180" step="5" value="0"><b id="blYawVal">0&deg;</b></div>
+    <div class="row"><label for="blPhys">Body movement</label><input type="range" id="blPhys" min="0" max="2" step="0.1"><b id="blPhysVal"></b></div>
+    <div class="row"><label for="blSpeed">Speed</label><select id="blSpeed"><option value="1">Normal</option><option value="0.5">Half speed</option><option value="0.25">Slow motion</option></select><button id="blAgain">Play again</button></div>
+    <div class="row"><label><input type="checkbox" id="blBones"> Show her bones</label></div>
+    <small id="blStatus"></small>
+    <div id="blNew" class="mem">
+      <h3>Her new moves</h3>
+      <small>June makes new moves out of approved pieces: her base moves played in a row, with small gestures on top (a wave, a hand on her hip, a head tilt). Every new move is checked for safety and for looks; if a part fails she simplifies it or uses her closest approved move instead. New moves are drafts until you approve them here. Only approved ones join her library.</small>
+      <div class="row" id="blDraftRow" hidden><b id="blDraftState"></b><button id="blApprove">Approve</button><button id="blReject">Reject</button><button id="blDelete" hidden>Delete</button></div>
+      <small id="blDraftNotes"></small>
+      <div class="row"><input id="blAskIn" type="text" maxlength="160" placeholder="Ask her for a move, e.g. a shy little dance" style="flex:1;min-width:0;font:16px -apple-system,system-ui,sans-serif;min-height:40px;border:2px solid #46322c;border-radius:8px;padding:0 8px"><button id="blAsk">Ask</button></div>
+      <small id="blAskStatus"></small>
+    </div>
+    <div class="row"><button id="blClose">Back to June</button></div>
+  </div>
+</div>
+<div id="dev" hidden>
+  <div class="card">
+    <h2>Dev mode</h2>
+    <small>For testing. Changes apply right away and are saved.</small>
+    <h3>Time</h3>
+    <div>June: <b id="dTime"></b> <small id="dAct"></small></div>
+    <div class="row"><button data-t="-60">&minus;1 h</button><button data-t="-10">&minus;10 m</button><button data-t="10">+10 m</button><button data-t="60">+1 h</button><button data-t="1440">+1 day</button></div>
+    <div class="row"><select id="dJump" aria-label="Jump to part of her day"></select><button id="dJumpGo" class="alt">Jump</button></div>
+    <div class="row"><button id="dReal" class="warn">Back to real time</button></div>
+    <h3>Money</h3>
+    <div class="row"><input id="dMoney" type="number" step="0.01" min="0" aria-label="Money"><button id="dMoneySet" class="alt">Set</button><button data-m="10">+$10</button><button data-m="100">+$100</button></div>
+    <h3>Love</h3>
+    <div class="row"><input id="dLove" type="range" min="0" max="100" step="1" aria-label="Love"><b id="dLoveVal"></b></div>
+    <div class="row"><button data-l="10">Lonely</button><button data-l="30">Distant</button><button data-l="50">Content</button><button data-l="70">Smitten</button><button data-l="90">Head over heels</button></div>
+    <div class="row"><label>Love speed <select id="dPace"><option value="real">Real (slow)</option><option value="fast">Fast (5x, no daily limit)</option></select></label></div>
+    <div class="row"><label>Mood <select id="dMood"><option value="">Normal</option><option value="pouty">Pouty</option><option value="anxious">Anxious</option></select></label></div>
+    <h3>June</h3>
+    <div class="row"><label>Outfit <select id="dOutfit"></select></label></div>
+    <div class="row"><select id="dRoom" aria-label="Room"></select><button id="dCall" class="alt">Put her there</button></div>
+    <div class="row"><button id="dRoutine">Back to her routine</button><button id="dWake">Wake her</button><button id="dShop">Deliver orders now</button><button id="dInvite">She makes the first move</button></div>
+    <h3>Scenes and counters</h3>
+    <div class="row"><label><input type="checkbox" id="dUnlim"> Unlimited fade-to-black scenes</label> <small id="dFades"></small></div>
+    <div class="row"><button id="dFirsts">Replay first-time scenes</button><button id="dUses">Reset repeat limits</button><button id="dSeen">Clear "new" hearts</button></div>
+    <h3>Time away</h3>
+    <div class="row"><button data-away="13">Away 13 h</button><button data-away="48">Away 2 days</button><button data-away="96">Away 4 days</button></div>
+    <div class="row"><label><input type="checkbox" id="dOverlay"> Show debug info on screen</label></div>
+    <p id="dNote"></p>
+    <div class="row"><button id="dClose">Back to June</button></div>
+  </div>
+</div>
+<script src="data.js"></script>
+<script src="shop.js"></script>
+<script src="dates.js"></script>
+<script src="light.js"></script>
+<script src="songs.js"></script>
+<script src="audio.js"></script>
+<script src="game.js"></script>
+<script src="body.js"></script>
+<script src="clothes.js"></script>
+<script src="lingerie.js"></script>
+<script src="motion.js"></script>
+<script src="moves.js"></script>
+<script src="looks.js"></script>
+<script src="compose.js"></script>
+<script src="props.js"></script>
+<script src="stage.js"></script>
+<script src="bodylab.js"></script>
+</body>
+</html>

@@ -1,0 +1,48 @@
+from props import *
+reset(11); camera(116, 226, 5.); world((255, 244, 240), (255, 240, 236), (230, 200, 200), .55); X = chrome(); mar = mat("marble", (246, 240, 240), .12, coat=.8, var=(2.6, .16), c2=(236, 226, 230)); wh = mat("white", (252, 246, 240), .35, coat=.4); pk = mat("pink", (240, 150, 172), .3, coat=.6); pk2 = mat("pinkd", (222, 116, 146), .35, coat=.5)
+surf("floor", lambda u, v: (-4 + 8 * u, -1.6 + 5.6 * v, 0), 2, 2, mat("tile", (240, 160, 180), .16, coat=.7, img=tex_checker((246, 176, 192), (252, 244, 240), 2, 64, (222, 190, 196)), coords="UV", imscale=(13.33, 9.33, 1)), smooth=False, ol=0.)
+# back wall: striped paper above, shelves on a mirror
+st = np.ones((4, 128, 3)) * np.array([252, 226, 228.]); st[:, 8:52] = (246, 198, 208); st[:, 56:58] = (246, 198, 208); st[:, 2:4] = (246, 198, 208); surf("wall", lambda u, v: (-4 + 8 * u, 3.3, 3.6 * v), 2, 2, mat("paper", (250, 210, 216), .85, img=st, coords="UV", imscale=(26, 1, 1)), smooth=False, ol=0.); box("crown", (0, 3.24, 3.02), (8, .14, .13), wh, .04, 4, ol=.6)
+sx0, sx1 = -1.98, .30; cx = (sx0 + sx1) / 2; box("mirr", (cx, 3.26, 1.98), (sx1 - sx0, .05, 1.66), mat("mirror", (206, 226, 232), .1, .85), 0, group="mirr", ol=.5)
+for a, b in (((sx0, 3.12, 1.98), (.09, .34, 1.78)), ((sx1, 3.12, 1.98), (.09, .34, 1.78)), ((cx, 3.12, 2.84), (sx1 - sx0 + .24, .38, .10)), ((cx, 3.12, 1.60), (sx1 - sx0, .32, .045)), ((cx, 3.12, 2.24), (sx1 - sx0, .32, .045)), ((cx, 3.12, 1.13), (sx1 - sx0, .32, .06))): box("shelf", a, b, wh, .018, group="shelf", ol=.8)
+surf("scal", lambda u, v: (sx0 + (sx1 - sx0) * u, 2.93, 2.80 - v * (.05 + .07 * abs(math.sin(u * math.pi * 11)))), 260, 6, pk, group="scal", ol=.7)
+cols = [(206, 36, 52), (96, 50, 30), (246, 208, 96), (126, 200, 168), (240, 130, 160), (206, 36, 52), (96, 50, 30), (246, 160, 60)]
+for i, c in enumerate(cols): bottle(sx0 + .20 + i * .268, 3.10, 2.262, c, .43, .072)
+for i in range(8):
+    x = sx0 + .20 + i * .268
+    if i % 3 == 2: lathe("jr%d" % i, smoothprof([(0, 0), (.085, 0), (.09, .03), (.09, .20), (.07, .24), (0, .24)], 3), mat("cdy", [(236, 90, 110), (250, 214, 110)][i % 2], .3, coat=1., var=(30, .4)), (x, 3.10, 1.622), 24, group="jr%d" % i, ol=.7); lathe("jl", smoothprof([(0, .24), (.075, .24), (.075, .27), (.02, .29), (.02, .32), (0, .33)], 3), X, (x, 3.1, 1.622), 20, group="jr%d" % i)
+    else: lathe("tg%d" % i, smoothprof([(0, 0), (.062, .004), (.02, .03), (.018, .07), (.05, .12), (.066, .22), (.085, .36), (.080, .36)], 4), mat('milkglass', (206, 234, 242), .12, coat=1.), (x, 3.10, 1.622), 24, group="tg%d" % i, ol=.7)
+for i in range(9): x = sx0 + .16 + i * .245; lathe("dsh%d" % i, smoothprof([(0, 0), (.06, .004), (.016, .03), (.016, .08), (.07, .12), (.10, .20), (.095, .20)], 4), mat('milkglass', (206, 234, 242), .12, coat=1.), (x, 3.08, 1.16), 24, group="dsh%d" % i, ol=.7)
+# menu board
+bx, bz = at(147, 63, 3.1); q = 8.1 / 5 / S; box("board", (bx, 3.2, bz), (47 * q, .07, 41 * q), mat("bframe", (252, 246, 236), .4), .05, 4, group="board"); box("board2", (bx, 3.155, bz), (42 * q, .05, 36 * q), mat("bteal", (52, 142, 142), .5, var=(1.5, .1)), .03, group="board2", ol=.6)
+# counter with bowed panels
+cy = 1.75; box("ctop", (0, cy + .28, 1.05), (7, .78, .06), mar, .025, 4, group="ctop"); box("cch", (0, cy - .115, 1.012), (7, .03, .03), X, .01, group="ctop"); box("cbody", (0, cy + .32, .52), (7, .6, .96), pk, 0, group="cbody", ol=0.); 
+for i in range(-7, 8): surf("pan%d" % i, lambda u, v: (i * .42 + .02 + (u - .5) * .40, cy + .03 - .055 * math.cos((u - .5) * math.pi) ** .7, .17 + .80 * v), 16, 4, pk if i % 2 else pk2, group="pan%d" % i, ol=.7)
+box("kick", (0, cy + .06, .07), (7, .06, .15), X, .01, group="kick", ol=.6); tube("rail", [(-3.5, cy - .22, .20), (3.5, cy - .22, .20)], .022, X, group="rail", ol=.7)
+# soda taps
+for x in (-1.62, -1.38): lathe("tap%.1f" % x, smoothprof([(0, 0), (.065, .002), (.06, .02), (.034, .05), (.030, .28), (.048, .32), (.03, .36), (0, .37)], 4), X, (x, cy + .15, 1.08), 24, group="tap%.1f" % x, ol=.8); tube("sp", [(x, cy + .12, 1.36), (x, cy - .02, 1.42), (x, cy - .07, 1.35), (x, cy - .07, 1.29)], .017, X, group="tap%.1f" % x, ol=.8); tube("hd", [(x, cy + .15, 1.44), (x + .02, cy + .12, 1.60)], [.012, .026], mat("knob", (30, 26, 30), .3, coat=1.), group="tap%.1f" % x, ol=.8)
+# doughnuts under glass
+dx, dy = 1.02, cy + .18; lathe("stand", smoothprof([(0, 0), (.13, .002), (.10, .02), (.035, .05), (.035, .09), (.10, .115), (.26, .12), (.265, .135), (0, .135)], 4), wh, (dx, dy, 1.08), 40, group="stand", ol=.8); gz = [(238, 130, 160), (110, 62, 36), (252, 244, 232), (238, 130, 160), (110, 62, 36)]
+for i, (x, y, z, an) in enumerate(((dx - .125, dy - .06, 1.283, .95), (dx + .01, dy - .09, 1.283, .95), (dx + .14, dy - .05, 1.283, .95), (dx - .06, dy + .03, 1.36, 1.05), (dx + .085, dy + .03, 1.36, 1.05))):
+    for up, m_ in ((0, mat("dough", (222, 158, 90), .5, var=(12, .2))), (1, mat("glz", gz[i], .2, coat=1.))):
+        o = lathe("dn%d" % i, [(.046 + (.030 + .0015 * up) * math.cos(t), .026 * math.sin(t) + .004 * up) for t in (np.linspace(.1, 3.04, 10) if up else np.linspace(0, 6.283, 17))], m_, n=24, group="dn%d" % i, ol=.7); o.matrix_world = Matrix.Translation((x, y, z)) @ Matrix.Rotation(an, 4, "X")
+lathe("dome", smoothprof([(.25, 1.215), (.25, 1.30), (.215, 1.42), (.12, 1.495), (.02, 1.51), (.028, 1.535), (.02, 1.56), (0, 1.565)], 6), glass((190, 220, 230), .20, .02), (dx, dy, 0), 40, group="dome", ol=.8); tube('domeline', [(dx + a * r_, dy, z_) for a, P_ in ((-1, 1), (1, -1)) for r_, z_ in [(.25, 1.215), (.25, 1.30), (.232, 1.385), (.18, 1.46), (.09, 1.503), (.0, 1.515)][::P_]], .0075, mat('dl', (150, 190, 206), .3), res=6, ol=0.); ball('domek', (dx, dy, 1.54), .026, mat('dl2', (196, 224, 234), .15, coat=1.), 10, ol=.7)
+# counter stools
+for x in (-1.72, 1.52): lathe("stool%.1f" % x, smoothprof([(0, 0), (.17, .002), (.15, .03), (.04, .06), (.032, .5), (.05, .56)], 3), X, (x, 1.16, 0), 28, group="stl%.1f" % x, ol=.7); lathe("cush%.1f" % x, smoothprof([(0, .57), (.165, .57), (.185, .60), (.180, .645), (.13, .672), (0, .68)], 4), mat("vin", (206, 48, 72), .28, coat=.6), (x, 1.16, 0), 32, group="cu%.1f" % x, ol=.8); lathe("cb", [(.188, .595), (.192, .61), (.188, .625)], X, (x, 1.16, 0), 32, group="cu%.1f" % x)
+# her chair: twisted wire with a heart back
+wi = mat("wire", (60, 54, 64), .35, .7); jx = (12 + 60 - 90) / S; CH = "chair"; sy = .27
+def heart(s, z0): return [(jx + s * x, sy + .24 + .06 * (z / 1.0), z0 + s * z) for x, z in ((0, -.05), (.52, .42), (.86, .92), (.80, 1.36), (.46, 1.52), (.14, 1.40), (0, 1.16), (-.14, 1.40), (-.46, 1.52), (-.80, 1.36), (-.86, .92), (-.52, .42))]
+tube("heart", heart(.405, .52), .0145, wi, True, group=CH, ol=.4); tube("heart2", heart(.27, .62), .009, wi, True, group=CH, ol=.3)
+lathe("seat", smoothprof([(0, .43), (.215, .43), (.228, .452), (.21, .478), (0, .485)], 4), mat("sred", (206, 48, 72), .4, coat=.3), (jx, sy, 0), 36, group="chseat"); lathe("sr", [(.225, .43), (.234, .44), (.225, .45)], wi, (jx, sy, 0), 36, group=CH)
+for a in (.7, 2.44, 3.9, 5.5): c, s = math.cos(a), math.sin(a); tube("leg", [(jx + .19 * c, sy + .19 * s, .44), (jx + .20 * c, sy + .20 * s, .24), (jx + .29 * c, sy + .29 * s, .012)], .0135, wi, group=CH, ol=.4)
+lathe("ring", [(.205, .19), (.212, .197), (.205, .204)], wi, (jx, sy, 0), 36, group=CH, ol=.4)
+# marble table, soda for two and a dish of ice cream
+tx, ty, tz = .625, -.12, .735; lathe("ttop", smoothprof([(0, 0), (.325, 0), (.342, .010), (.342, .026), (.33, .034), (0, .035)], 4), mar, (tx, ty, tz), 60, group="ttop"); lathe("trim", [(.345, .006), (.349, .016), (.345, .026)], X, (tx, ty, tz), 60, group="ttop"); lathe("tcol", smoothprof([(0, .06), (.05, .062), (.036, .11), (.024, .16), (.034, .30), (.022, .36), (.022, .60), (.05, .68), (.10, .73), (0, .734)], 4), wi, (tx, ty, 0), 28, group="tbase", ol=.6)
+for i in range(4): a = i * math.pi / 2 + .6; c, s = math.cos(a), math.sin(a); tube("ft", [(tx + .03 * c, ty + .03 * s, .12), (tx + .13 * c, ty + .13 * s, .11), (tx + .22 * c, ty + .22 * s, .03), (tx + .27 * c, ty + .27 * s, .016)], [.024, .020, .016, .020], wi, group="tbase", ol=.6)
+z = tz + .035; soda(tx - .11, ty - .03, z, (150, 92, 58), .285, .078, ((-.085, .0, .14), (.09, .0, .12))); lathe("doily", [(0, .001), (.085, .002), (.09, .003)], wh, (tx - .11, ty - .03, z), 28, group="doily", ol=.3)
+ux, uy = tx + .165, ty + .0; lathe("cp", smoothprof([(0, 0), (.055, .003), (.05, .01), (.014, .03), (.014, .06), (.05, .078), (.085, .115), (.095, .14), (.09, .14)], 5), glass((190, 220, 232), .20), (ux, uy, z), 32, group="coupe", ol=.8)
+for i, (dx_, dz, c) in enumerate(((-.034, .152, (250, 226, 160)), (.038, .150, (244, 150, 176)))): ball("scp%d" % i, (ux + dx_, uy, z + dz), .056, mat("sc", c, .7, var=(26, .12), bump=(40, .8, .008)), 22, .14, 6, i, group="scp%d" % i, ol=.8)
+surf("sauce", lambda u, v: (ux + (.030 + .052 * v * (1 + .25 * math.sin(u * 6.283 * 5))) * math.cos(u * 6.283) * 1.3 * v ** .5, uy + (.03 + .04 * v) * math.sin(u * 6.283) * v ** .5, z + .222 - .055 * v ** 2 - .012 * math.sin(u * 6.283 * 5) * v), 60, 8, mat("ch", (84, 42, 26), .15, coat=1.), True, group="sauce", ol=.4); cherry(ux, uy - .01, z + .232, .019); tube("sp", [(ux + .05, uy - .02, z + .13), (ux + .13, uy - .04, z + .22)], [.007, .009], X, group="sp", ol=.6)
+box("ndl", (tx + .02, ty - .23, z + .003), (.11, .08, .006), mat("nap", (250, 226, 232), .8), .002, rot=(0, 0, .3), group="ndl", ol=.4)
+area((-1., -2.2, 3.4), (0, .4, .8), (2, 1.4), 120, (255, 246, 234)); area((1.2, 1.2, 3.3), (.3, 1.6, .6), (1.6, .8), 45, (255, 240, 228)); area((-1.5, 2.2, 3.4), (-1, 3.2, 1.8), (1.4, .4), 26, (255, 246, 236))
+june("icecream", 12, 40, y=.0); render("icecream")
