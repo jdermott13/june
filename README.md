@@ -1,5 +1,7 @@
 # June
 
+**Play it: https://jdermott13.github.io/june/**
+
 A small pixel-art life sim set in a 1950s house. You are married to June, a housewife in 1956. She walks around the house, has her own day, talks, plays checkers, goes on dates and remembers things. It is a plain web page (HTML and JavaScript, no build step) made for a phone held upright.
 
 **For adults (18+).** June is a woman in her mid-20s. The game has romance, lingerie and scenes that fade to black. Nothing explicit is shown.

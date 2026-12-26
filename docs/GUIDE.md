@@ -233,7 +233,7 @@ Replies use the plan of whoever is playing. Artifact abilities change over time,
 ### As a normal web page (her own written words)
 The folder works on any web host as it is. It was tried in a phone-sized browser from an address like GitHub Pages uses: it started, saved, and loaded nothing from other sites.
 
-**GitHub Pages (free):** in the repository, Settings > Pages > Deploy from a branch > `claude/project-thread-smsxjl`, `/ (root)` > Save. The `index.html` at the top of the repository sends visitors to the game, at https://jdermott13.github.io/june/. After that, every push to that branch updates the page within a few minutes. The site may be up to 1 GB and a deploy may take up to 10 minutes; the repository is about 400 MB.
+**GitHub Pages (free):** on since 26 Dec 2026. To set it up on your own copy: in the repository, Settings > Pages > Deploy from a branch > `claude/project-thread-smsxjl`, `/ (root)` > Save. The `index.html` at the top of the repository sends visitors to the game, at https://jdermott13.github.io/june/. After that, every push to that branch updates the page within a few minutes. The site may be up to 1 GB and a deploy may take up to 10 minutes; the repository is about 400 MB.
 
 On an address ending in `.github.io` the game doesn't wait for Claude when it opens. On any other host it waits about 20 seconds before asking for your name; add the host next to `waits` in `game.js`.
 
