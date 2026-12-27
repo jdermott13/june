@@ -5,7 +5,7 @@ What the game's owner decided, and the defaults Claude picked that nobody object
 ## The game
 - June (Enhanced) is the only game being worked on. The first version was set aside on 19 Dec 2026.
 - A web page for a phone held upright, 180 x 320 game pixels. No notifications. Text only: no voice for June.
-- The player is never drawn. The app's name and icon stay safe for work.
+- The player is never drawn. The app's name and icon stay safe for work. The icon is the house at dusk (27 Dec 2026).
 - It must work without Claude as fully as possible.
 - Turned down, so don't offer them again: a photo album, a list of messages she didn't understand, plain rummy, June inventing her own objects, the porch swing and patio, milestones, Mother's and Father's Day.
 
