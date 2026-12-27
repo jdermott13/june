@@ -569,3 +569,7 @@ Asked for by the person: the game must work as fully as possible when Claude can
 ## Ready for a free web page (26 Dec). sw june-enh-web1, stage VER unchanged
 - On a `.github.io` address the game no longer waits 20 s for Claude before asking for a name (`waits` in game.js). Everywhere else, Claude included, nothing changed. The Claude artifact doesn't have this change yet and doesn't need it.
 - How to turn the page on: docs/GUIDE.md, section 7.
+
+## New Home Screen icon (27 Dec). sw june-enh-icon1, stage VER unchanged
+- The house at dusk, picked by the owner from three. Drawn by `june-art/src/icon.py` at 60 x 60 and saved as icon-dusk-180.png and icon-dusk-540.png, in place of icon-180.png and icon-512.png. If the picture changes again, use new file names, so phones don't reuse the old one.
+- An iPhone keeps the old icon for an app that's already on the Home Screen. Deleting the app erases its save, and adding the page again makes a second app with an empty save. So: back up in the old one, add the page again, restore in the new one, and delete the old one last.
